@@ -10,7 +10,6 @@ BunnyZip 是一款面向当下审美的 Windows 压缩软件，完全免费。�
 - **稳定高效处理**：支持 zip、7z、rar、iso、wim 等主流格式，快速读取、测试、解压，实时显示压缩率。
 - **安全加密归档**：支持 AES-256 加密创建压缩包，可更改密码或取消加密，保护图纸、项目资料等敏感文件。
 - **一体化文件管理**：内置图片预览、完整性测试、添加/删除文件、修复压缩包、单独解压，不必来回切换文件夹。
-- **为创作者与办公用户打造**：设计师、运营与日常用户都适用，去掉多余弹窗与繁杂功能，回归工具本身。
 
 ---
 
@@ -22,7 +21,6 @@ BunnyZip is a free archive manager for Windows, designed for modern taste. Leave
 - **Fast and reliable**: Supports zip, 7z, rar, iso, wim and more — quick to read, test, and extract, with real-time compression ratio.
 - **Secure archiving**: Create AES-256 encrypted archives, change passwords, or remove encryption to protect drawings and project data.
 - **All-in-one file management**: Image previews, integrity tests, add/delete files, archive repair, and per-file extraction — no jumping between folders.
-- **Made for creators and everyday work**: Suited to designers, operations, and daily users alike — no pop-ups, no clutter, just the tool itself.
 
 ## 目录结构
 
