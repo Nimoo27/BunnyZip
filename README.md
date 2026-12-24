@@ -1,8 +1,8 @@
 # BunnyZip
 
-**新一代压缩软件，让压缩高效又好看。**
+**新一代 Windows 压缩软件：美观、优雅、精致、顺手、免费。**
 
-BunnyZip 是一款面向当下审美的 Windows 压缩软件，完全免费。告别传统压缩软件陈旧繁杂的界面，以现代极简设计呈现：支持深色与浅色主题，布局干净有序，上手自然。
+BunnyZip 是一款面向当下审美的 Windows 压缩软件，完全免费。告别传统压缩软件陈旧繁杂的界面，以现代极简设计呈现：支持深色与浅色主题，布局干净有序，优雅耐看，上手自然。
 
 ## 特点
 
@@ -13,9 +13,9 @@ BunnyZip 是一款面向当下审美的 Windows 压缩软件，完全免费。�
 
 ---
 
-**A new-generation archive manager that makes zipping fast and good-looking.**
+**A new-generation archive manager for Windows — beautiful, elegant, refined, effortless, and free.**
 
-BunnyZip is a free archive manager for Windows, designed for modern taste. Leave dated, cluttered interfaces behind: a minimal, refined design with dark and light themes, clear layout, and a natural learning curve.
+BunnyZip is a free archive manager for Windows, designed for modern taste. Leave dated, cluttered interfaces behind: a minimal, refined design with dark and light themes — a clear, elegant layout with a natural learning curve.
 
 - **Refined, modern interface**: Clear sections for files, archive info, and options — comfortable to browse even in long lists.
 - **Fast and reliable**: Supports zip, 7z, rar, iso, wim and more — quick to read, test, and extract, with real-time compression ratio.
