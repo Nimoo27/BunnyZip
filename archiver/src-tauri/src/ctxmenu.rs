@@ -47,6 +47,11 @@ const STAR_KEY: &str = "Software\\Classes\\*\\shell\\BunnyZip";
 const BG_KEY: &str = "Software\\Classes\\Directory\\Background\\shell\\BunnyZip";
 const DIR_KEY: &str = "Software\\Classes\\Directory\\shell\\BunnyZip";
 const MARKER_KEY: &str = "Software\\BunnyZip";
+/// 传统级联菜单的子命令容器（位于 HKCU\Software\Classes，映射到 HKCR）
+const FILE_MENU_KEY: &str = "Software\\Classes\\BunnyZip.Menu.File";
+const BG_MENU_KEY: &str = "Software\\Classes\\BunnyZip.Menu.Bg";
+const FILE_MENU_NAME: &str = "BunnyZip.Menu.File";
+const BG_MENU_NAME: &str = "BunnyZip.Menu.Bg";
 
 /// 与 ctxdll 中的 CLSID_OPEN（文件/文件夹子菜单根）/ CLSID_COMPRESS（背景子菜单根）保持一致
 pub const CLSID_OPEN: &str = "{7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B01}";
@@ -244,6 +249,8 @@ fn remove_legacy_keys() {
     delete_key(STAR_KEY);
     delete_key(BG_KEY);
     delete_key(DIR_KEY);
+    delete_key(FILE_MENU_KEY);
+    delete_key(BG_MENU_KEY);
     for ext in ARCHIVE_EXTS {
         for verb in [
             "BunnyZip",
@@ -256,37 +263,68 @@ fn remove_legacy_keys() {
     }
 }
 
+/// 在级联菜单的子命令容器下写一个子项（标签 + 图标 + 命令）
+fn write_sub_verb(
+    menu_key: &str,
+    verb: &str,
+    label: &str,
+    icon: &str,
+    command: &str,
+) -> Result<(), String> {
+    let key = format!("{}\\shell\\{}", menu_key, verb);
+    write_key(&key, Some(label), &[("MUIVerb", label), ("Icon", icon)])?;
+    write_key(&format!("{}\\command", key), Some(command), &[])?;
+    Ok(())
+}
+
 /// Windows 10 传统菜单：BunnyZip 子菜单 + 压缩包扩展名解压项
+///
+/// 注意：传统菜单的级联子菜单不能用 `SubCommands = ""`（空值只表示「没有子命令」，
+/// 结果就是只显示一级菜单、悬停不展开）。必须用 `ExtendedSubCommandsKey` 指向
+/// 一个子命令容器键，子项放在容器键的 `shell\<verb>` 下（Win7 起支持，HKCU 免提权）。
 fn write_legacy(exe: &str, icon: &str) -> Result<(), String> {
-    let parent_values: &[(&str, &str)] = &[
+    // 任意文件
+    let star_values: &[(&str, &str)] = &[
         ("MUIVerb", "BunnyZip"),
         ("Icon", icon),
-        ("SubCommands", ""),
+        ("ExtendedSubCommandsKey", FILE_MENU_NAME),
         ("MultiSelectModel", "Player"),
     ];
-
-    // 任意文件 / 文件夹
-    write_key(STAR_KEY, Some("BunnyZip"), parent_values)?;
-    for (verb, label, arg, flag) in [
-        ("compress", "添加到压缩包…", "%1", "--compress"),
-        ("to7z", "压缩为 .7z", "%1", "--quick7z"),
-        ("tozip", "压缩为 .zip", "%1", "--quickzip"),
+    write_key(STAR_KEY, None, star_values)?;
+    for (verb, label, flag) in [
+        ("compress", "添加到压缩包…", "--compress"),
+        ("to7z", "压缩为 .7z", "--quick7z"),
+        ("tozip", "压缩为 .zip", "--quickzip"),
     ] {
-        let key = format!("{}\\shell\\{}", STAR_KEY, verb);
-        write_key(&key, Some(label), &[("Icon", icon)])?;
-        write_key(&format!("{}\\command", key), Some(&format!("\"{}\" {} \"{}\"", exe, flag, arg)), &[])?;
+        write_sub_verb(
+            FILE_MENU_KEY,
+            verb,
+            label,
+            icon,
+            &format!("\"{}\" {} \"%1\"", exe, flag),
+        )?;
     }
 
     // 文件夹空白处
-    write_key(BG_KEY, Some("BunnyZip"), parent_values)?;
+    let bg_values: &[(&str, &str)] = &[
+        ("MUIVerb", "BunnyZip"),
+        ("Icon", icon),
+        ("ExtendedSubCommandsKey", BG_MENU_NAME),
+        ("MultiSelectModel", "Player"),
+    ];
+    write_key(BG_KEY, None, bg_values)?;
     for (verb, label, flag) in [
         ("compress", "添加到压缩包…", "--compress"),
         ("to7z", "压缩当前文件夹为 .7z", "--quick7z"),
         ("tozip", "压缩当前文件夹为 .zip", "--quickzip"),
     ] {
-        let key = format!("{}\\shell\\{}", BG_KEY, verb);
-        write_key(&key, Some(label), &[("Icon", icon)])?;
-        write_key(&format!("{}\\command", key), Some(&format!("\"{}\" {} \"%V\"", exe, flag)), &[])?;
+        write_sub_verb(
+            BG_MENU_KEY,
+            verb,
+            label,
+            icon,
+            &format!("\"{}\" {} \"%V\"", exe, flag),
+        )?;
     }
 
     // 压缩包文件：打开 / 解压到当前文件夹 / 解压到同名文件夹
@@ -383,5 +421,32 @@ pub fn set_enabled(enabled: bool) -> Result<CtxResult, String> {
         new_menu: false,
         note: "已集成到右键菜单".to_string(),
     })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 校验传统级联菜单的键结构：父项写 ExtendedSubCommandsKey 指向容器键，
+    /// 子项写在容器键的 shell\<verb>\command 下（测试结束清理，不影响正式注册）
+    #[test]
+    fn legacy_cascade_shape() {
+        let exe = "C:\\test\\BunnyZip.exe";
+        let icon = "\"C:\\test\\BunnyZip.exe\",0";
+        remove_legacy_keys();
+        write_legacy(exe, icon).unwrap();
+        assert!(key_exists(STAR_KEY));
+        assert!(key_exists(BG_KEY));
+        assert!(key_exists(FILE_MENU_KEY));
+        assert!(key_exists(BG_MENU_KEY));
+        for verb in ["compress", "to7z", "tozip"] {
+            assert!(key_exists(&format!("{}\\shell\\{}", FILE_MENU_KEY, verb)));
+            assert!(key_exists(&format!("{}\\shell\\{}\\command", FILE_MENU_KEY, verb)));
+            assert!(key_exists(&format!("{}\\shell\\{}", BG_MENU_KEY, verb)));
+            assert!(key_exists(&format!("{}\\shell\\{}\\command", BG_MENU_KEY, verb)));
+        }
+        remove_legacy_keys();
+        assert!(!key_exists(FILE_MENU_KEY));
     }
 }

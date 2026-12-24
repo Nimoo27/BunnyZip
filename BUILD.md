@@ -7,7 +7,7 @@
 | 目录 | 说明 |
 | --- | --- |
 | `archiver/` | 全部源码：`src-tauri/`（Rust 后端）、`dist/`（`index.html` 主界面 + `progress.html` 独立进度小窗 + 字体/图标）、`installer/BunnyZip.nsi`（NSIS 安装脚本）、`ctxdll/`（右键菜单 COM 组件）、`shell/`（Win11 稀疏包清单） |
-| `BunnyZip/` | 可直接运行的成品目录：`BunnyZip.exe`、`BunnyZip-Setup-1.3.1.exe`、`7z.dll`、`WebView2Loader.dll`、`bunnyzip_ctx.dll`、`icons\`、`shell\`、许可文件 |
+| `BunnyZip/` | 可直接运行的成品目录：`BunnyZip.exe`、`BunnyZip-Setup-1.3.2.exe`、`7z.dll`、`WebView2Loader.dll`、`bunnyzip_ctx.dll`、`icons\`、`shell\`、许可文件 |
 | `vendor/7zip/` | 7-Zip 官方 DLL/EXE 与许可（构建与运行依赖 `7z.dll`） |
 | `tools/mingw64/bin/` | 构建时只需其中的 `windres.exe` 及依赖 DLL（已随包提供，无需另装 MSYS2/MinGW） |
 | `tools/windres-wrap/` | `windres.exe` 预处理兼容包装器源码（迁移包缺 `cc1.exe`，见下方「工具链说明」） |
@@ -139,6 +139,14 @@ cargo test --release --bin bunnyzip update::tests::compares_versions
 - **窗口描边 + 激活阴影**：主窗改为透明 26px 阴影边距（`--win-gap`）+ `.window` 1px `#3e3f42` 描边（`--win-border`）；窗口激活时 `body.win-active .window` 投影 `--win-shadow`，失焦去掉（`onFocusChanged` + DOM focus/blur 兜底）；最大化加 `body.win-maximized` 去边距/圆角/阴影。边距里放 8 个 `.win-resize` 热区（光标 `ns/ew/nwse/nesw-resize`），pointerdown 调 `startResizeDragging(dir)`（需要 capability `core:window:allow-start-resize-dragging`）；`--win-gap` 在最大化时归零，`.drop-hint` inset 跟着 `--win-gap` 走。
 - **加密压缩包缩略图**：`image_thumbnails` 增加 `password` 参数；无密码/错密码时 `extract_flat` 的「密码错误」向上抛出（不再静默返回空）；验证成功后后端把密码写回当前 `Archive`（后续打开/解压不再重复要密码）。前端 `flushThumbs` 遇密码错误先静默尝试密码管理器里保存的密码，再弹 `askPassword` 输入（支持重试，取消后本归档不再重复弹窗）；`resetThumbs` 清空 `thumbPwDeclined`/`thumbSavedState`；`openEntry` 成功后调 `retryThumbs()` 补拉网格缩略图。
 - **右键菜单健壮性**：Win11 新式稀疏包注册失败时，清掉半边注册（CLSID/MARKER）并自动退回传统 HKCU verb（Win11 位于「显示更多选项」），返回 `new_menu=false` 与失败原因；`--register-menu` 失败改为打印原因并以退出码 1 结束，NSIS 安装器检查退出码并在交互安装时弹窗提示（不再静默成功）；`--unregister-menu` 失败同样非零退出。
+
+## 1.3.2 修复：旧式右键菜单二级子菜单不展开
+
+> 安装包 `BunnyZip/BunnyZip-Setup-1.3.2.exe`（含 1.3.2 exe）；旧的 1.3.1 安装包已删除。
+
+- **根因**：传统（Win10 / Win11「显示更多选项」/ 新式注册失败回退）右键菜单里，1.3.1 的 `write_legacy` 在父键写了 `SubCommands = ""` 并把子项放在父键自己的 `shell\<verb>` 下。`SubCommands` 只接受分号分隔的**系统内置命令名列表**（空串表示没有子命令），Explorer 不会把父键下的 `shell` 子项当作子菜单，所以只显示一级「BunnyZip」且悬停不展开。
+- **修复**：父键改 `ExtendedSubCommandsKey` 指向独立容器键（`HKCU\Software\Classes\BunnyZip.Menu.File` / `BunnyZip.Menu.Bg`），子项（`compress` / `to7z` / `tozip`）放在容器键的 `shell\<verb>` 下，各自带 `MUIVerb`、`Icon`、`command`；父键默认值留空（不设），不再写 `SubCommands`。这是 Win7 起官方支持的级联菜单写法，且 HKCU 免提权。`remove_legacy_keys` 同步删除两个容器键；覆盖安装时 `--register-menu` 会先清旧键再按新结构重写。
+- **验证**：新增单测 `ctxmenu::tests::legacy_cascade_shape`（`cargo test --release legacy_cascade_shape`）校验父键与两个容器键、三组子项及 `command` 键结构后清理。旧菜单实际悬停展开需在 Win10 机器上目测确认。
 
 ## 关键实现备忘
 
