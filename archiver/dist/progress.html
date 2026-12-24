@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BunnyZip</title>
+<style>
+  @font-face{ font-family: "HarmonyOS Sans SC"; src: url("fonts/HarmonyOS_SansSC_Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+  @font-face{ font-family: "HarmonyOS Sans SC"; src: url("fonts/HarmonyOS_SansSC_Medium.ttf") format("truetype"); font-weight: 500; font-style: normal; font-display: swap; }
+  @font-face{ font-family: "HarmonyOS Sans SC"; src: url("fonts/HarmonyOS_SansSC_Semibold.ttf") format("truetype"); font-weight: 600; font-style: normal; font-display: swap; }
+  @font-face{ font-family: "HarmonyOS Sans SC"; src: url("fonts/HarmonyOS_SansSC_Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
+  :root{
+    --font: "HarmonyOS Sans SC", "HarmonyOS Sans", "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, -apple-system, sans-serif;
+    --accent: #0a84ff;
+    --accent-2: #4cc2ff;
+  }
+  [data-theme="dark"]{
+    --panel: #202227;
+    --panel-2: #2a2d34;
+    --text: #eceef2;
+    --text-2: #a2a8b2;
+    --text-3: #6d737d;
+    --border: rgba(255,255,255,.075);
+    --hover: rgba(255,255,255,.055);
+    --ring-track: #33363e;
+  }
+  [data-theme="light"]{
+    --panel: #ffffff;
+    --panel-2: #f0f2f6;
+    --text: #16181c;
+    --text-2: #5b626c;
+    --text-3: #8b929c;
+    --border: rgba(15,23,42,.08);
+    --hover: rgba(15,23,42,.045);
+    --ring-track: #e3e7ee;
+  }
+  *{ box-sizing: border-box; }
+  html,body{ width: 100%; height: 100%; background: transparent; touch-action: none; }
+  body{
+    margin: 0;
+    font-family: var(--font);
+    color: var(--text);
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  body.prog-dragging, body.prog-dragging *{ user-select: none !important; }
+  svg{ display: block; }
+  button{ font-family: inherit; }
+  @keyframes rise{ from{ opacity: 0; transform: translateY(10px) scale(.98); } to{ opacity: 1; transform: none; } }
+
+  .prog-card{
+    position: relative;
+    width: 100%;
+    max-width: 504px;
+    max-height: calc(100vh - 36px);
+    overflow-y: auto;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    box-shadow: 0 12px 34px rgba(0,0,0,.42);
+    padding: 20px 20px 18px;
+    animation: rise .18s ease-out;
+  }
+  .prog-card::-webkit-scrollbar{ width: 6px; }
+  .prog-card::-webkit-scrollbar-thumb{ background: rgba(128,128,128,.35); border-radius: 99px; }
+  .prog-head{ display:flex; align-items:flex-start; gap:11px; margin-bottom:14px; }
+  .prog-ic{
+    width: 38px; height: 38px; border-radius: 11px;
+    background: linear-gradient(140deg, rgba(10,132,255,.22), rgba(76,194,255,.12));
+    border: 1px solid rgba(76,194,255,.25);
+    display: grid; place-items: center; flex-shrink: 0;
+    color: var(--accent-2);
+    transition: background .3s, border-color .3s, color .3s;
+  }
+  .prog-card.done .prog-ic{
+    background: linear-gradient(140deg, rgba(48,209,88,.24), rgba(110,231,160,.12));
+    border-color: rgba(48,209,88,.3);
+    color: #30d158;
+  }
+  .prog-card.fail .prog-ic{
+    background: linear-gradient(140deg, rgba(255,69,58,.24), rgba(255,107,110,.12));
+    border-color: rgba(255,107,110,.3);
+    color: #ff6b6e;
+  }
+  .prog-head-txt{ flex:1; min-width:0; padding-top:1px; }
+  .prog-head-txt h2{ margin:0; font-size:15px; font-weight:700; line-height:1.3; }
+  .prog-head-txt p{
+    margin: 3px 0 0; font-size:12px; color: var(--text-2);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .prog-close{
+    width: 28px; height: 28px; border: none; background: transparent;
+    color: var(--text-2); border-radius: 8px; display: grid; place-items: center;
+    cursor: pointer; flex-shrink: 0;
+  }
+  .prog-close:hover{ background: var(--hover); color: var(--text); }
+  .prog-pct-row{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:9px; }
+  .prog-pct{
+    font-size: 34px; font-weight:700; line-height:1;
+    letter-spacing: -.5px; font-variant-numeric: tabular-nums;
+  }
+  .prog-pct small{ font-size:16px; font-weight:600; color: var(--text-2); margin-left:3px; }
+  .prog-speed{
+    font-size: 12.5px; color: var(--text-2);
+    font-variant-numeric: tabular-nums; display:flex; align-items:center; gap:6px;
+  }
+  .prog-speed b{ color: var(--text); font-weight:600; font-size:13.5px; }
+  .prog-speed .dot{
+    width: 6px; height: 6px; border-radius: 50%; background: var(--accent-2);
+    box-shadow: 0 0 8px rgba(76,194,255,.8);
+    animation: progPulse 1.4s ease-in-out infinite;
+  }
+  .prog-card.done .prog-speed .dot{ background:#30d158; box-shadow:0 0 8px rgba(48,209,88,.8); animation:none; }
+  .prog-card.fail .prog-speed .dot{ background:#ff6b6e; box-shadow:0 0 8px rgba(255,107,110,.8); animation:none; }
+  @keyframes progPulse{ 0%,100%{ opacity:1; } 50%{ opacity:.3; } }
+  .prog-bar{
+    position: relative; height: 10px; border-radius: 99px;
+    background: var(--ring-track); overflow: hidden;
+  }
+  .prog-fill{
+    position: relative; height: 100%; width: 100%; border-radius: 99px;
+    background: linear-gradient(90deg, #0a84ff, #4cc2ff);
+    transform-origin: left center; transform: scaleX(0);
+    will-change: transform; overflow: hidden;
+  }
+  .prog-fill::after{
+    content:""; position:absolute; inset:0;
+    background: linear-gradient(100deg, transparent 20%, rgba(255,255,255,.42) 50%, transparent 80%);
+    transform: translateX(-100%);
+    animation: progSheen 1.8s ease-in-out infinite;
+  }
+  @keyframes progSheen{ to{ transform: translateX(100%); } }
+  .prog-card.done .prog-fill{ background: linear-gradient(90deg, #30d158, #6ee7a0); }
+  .prog-card.done .prog-fill::after{ animation:none; opacity:0; }
+  .prog-card.fail .prog-fill{ background: linear-gradient(90deg, #ff453a, #ff7b72); }
+  .prog-card.fail .prog-fill::after{ animation:none; opacity:0; }
+  .prog-card.indet .prog-fill{ width:36%; animation: progIndet 1.25s ease-in-out infinite; }
+  .prog-card.indet .prog-fill::after{ display:none; }
+  .prog-meta{
+    display:flex; justify-content:space-between; margin-top:8px;
+    font-size:11.5px; color: var(--text-3); font-variant-numeric: tabular-nums;
+    gap: 10px; white-space: nowrap;
+  }
+  .prog-meta span{ overflow:hidden; text-overflow:ellipsis; }
+  .prog-chart-wrap{
+    margin-top: 12px; height: 68px; border-radius: 10px;
+    background: var(--panel-2); overflow: hidden;
+  }
+  .prog-card.fail .prog-chart-wrap{ display:none; }
+  #progChart{ width:100%; height:100%; display:block; }
+  .prog-files{
+    margin-top: 10px; display: flex; flex-direction: column; gap: 3px;
+    max-height: 148px; overflow-y: auto; overflow-x: hidden;
+    overscroll-behavior: contain; padding-right: 2px;
+    cursor: default;
+  }
+  .prog-files::-webkit-scrollbar{ width: 6px; }
+  .prog-files::-webkit-scrollbar-thumb{ background: var(--ring-track); border-radius: 99px; }
+  .prog-files::-webkit-scrollbar-thumb:hover{ background: var(--text-3); }
+  .prog-files:empty{ display:none; }
+  .frow{
+    flex-shrink: 0;
+    display:flex; align-items:flex-start; gap:8px;
+    padding: 6px 8px 7px; border-radius: 9px;
+    font-size: 12px; color: var(--text-2);
+    transition: background .2s, color .2s;
+  }
+  .frow.active{ background: rgba(10,132,255,.11); color: var(--text); }
+  .frow.done{ color: var(--text-3); }
+  .frow .fstat{
+    width: 16px; height: 16px; margin-top: 1px;
+    display:grid; place-items:center; flex-shrink:0; color: var(--text-3);
+  }
+  .frow.done .fstat{ color:#30d158; }
+  .frow.active .fstat{ color: var(--accent-2); }
+  .frow .fstat .spin{ animation: progRot 1.1s linear infinite; }
+  @keyframes progRot{ to{ transform: rotate(360deg); } }
+  .frow .fmain{ flex:1; min-width:0; }
+  .frow .fline{ display:flex; align-items:baseline; gap:8px; line-height:1.3; }
+  .frow .fname{ flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .frow .fsize{ font-size:11px; color:var(--text-3); font-variant-numeric:tabular-nums; flex-shrink:0; }
+  .frow .fpct{ width:38px; text-align:right; font-size:11px; color:var(--text-3); font-variant-numeric:tabular-nums; flex-shrink:0; }
+  .frow.active .fpct{ color: var(--accent-2); font-weight:600; }
+  .frow.done .fpct{ color: var(--text-3); }
+  .frow .fbar{ height:3px; margin-top:5px; border-radius:99px; background:var(--ring-track); overflow:hidden; position:relative; }
+  .frow .fbar i{
+    display:block; height:100%; width:100%; border-radius:99px;
+    background: linear-gradient(90deg, #0a84ff, #4cc2ff);
+    transform-origin: left center; transform: scaleX(0); will-change: transform;
+  }
+  .frow.done .fbar i{ background: linear-gradient(90deg, #30d158, #6ee7a0); }
+  .frow.active.unknown .fbar i{
+    width: 36%; transform: none;
+    animation: progIndet 1.15s ease-in-out infinite;
+  }
+  .frow.active.unknown .fpct{ visibility:hidden; }
+  .frow.fail{ color: var(--text-2); }
+  .frow.fail .fstat{ color:#ff6b6e; }
+  .frow.fail .fbar{ display:none; }
+  .frow.fail .fpct{ visibility:hidden; }
+  .frow.fail .fstat .spin{ animation:none; }
+  @keyframes progIndet{
+    0%{ transform: translateX(-110%); }
+    100%{ transform: translateX(320%); }
+  }
+  .prog-error{
+    display: none;
+    margin-top: 12px; padding: 10px 12px; border-radius: 10px;
+    background: rgba(255,107,110,.1); border: 1px solid rgba(255,107,110,.22);
+    color: #ff8a85; font-size: 12px; line-height: 1.55;
+    white-space: pre-wrap; word-break: break-word;
+    max-height: 110px; overflow-y: auto; user-select: text; cursor: default;
+  }
+  .prog-card.fail .prog-error.show{ display: block; }
+  .prog-actions{ display:flex; align-items:center; gap:8px; margin-top:16px; }
+  .btn{
+    height: 35px; padding: 0 15px; border-radius: 10px;
+    border: 1px solid var(--border); background: transparent; color: var(--text);
+    font-size: 12.5px; cursor: pointer;
+    transition: background .12s;
+  }
+  .btn:hover{ background: var(--hover); }
+  .btn.primary{
+    border: none; background: var(--accent); color: #fff; font-weight: 600;
+    box-shadow: 0 4px 14px rgba(10,132,255,.32);
+  }
+  .btn.primary:hover{ background: #2a92ff; }
+  .prog-actions .prog-ghost{ border-color: transparent; color: var(--text-2); }
+  .prog-actions .prog-ghost:hover{ color: #ff6b6e; background: rgba(255,107,110,.1); }
+  .prog-actions .prog-main{ margin-left: auto; display: none; }
+  .prog-actions .prog-main:not(.hidden){ display: flex; align-items: center; }
+  .prog-actions .prog-main.ok{ background: #30d158; box-shadow: 0 6px 16px rgba(48,209,88,.32); }
+  .prog-actions .prog-main.ok:hover{ background: #46db6c; }
+  .prog-actions .hidden{ display: none !important; }
+</style>
+</head>
+<body>
+  <div class="prog-card" id="progCard">
+    <div class="prog-head">
+      <div class="prog-ic">
+        <svg id="progIcBox" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7Z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/></svg>
+        <svg id="progIcDown" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M12 3v11m0 0 4.5-4.5M12 14 7.5 9.5M4 19.5h16"/></svg>
+        <svg id="progIcDone" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="m4.5 12.5 5 5L19.5 7"/></svg>
+        <svg id="progIcFail" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" style="display:none"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </div>
+      <div class="prog-head-txt" id="progDrag">
+        <h2 id="progTitle">正在解压</h2>
+        <p id="progSub"></p>
+      </div>
+      <button class="prog-close" id="progClose" title="关闭">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m5 5 14 14M19 5 5 19"/></svg>
+      </button>
+    </div>
+    <div class="prog-pct-row">
+      <div class="prog-pct"><span id="progPct">0</span><small>%</small></div>
+      <div class="prog-speed"><span class="dot"></span><span><b id="progSpeed">0.0</b> MB/s</span></div>
+    </div>
+    <div class="prog-bar"><div class="prog-fill" id="progFill"></div></div>
+    <div class="prog-meta">
+      <span id="progBytes">0 B / 0 B</span>
+      <span id="progEta">剩余 --:--</span>
+    </div>
+    <div class="prog-chart-wrap"><canvas id="progChart"></canvas></div>
+    <div class="prog-files" id="progFiles"></div>
+    <div class="prog-error" id="progError"></div>
+    <div class="prog-actions">
+      <button class="btn prog-ghost" id="progCancel">取消</button>
+      <button class="btn" id="progBg">关闭</button>
+      <button class="btn primary prog-main" id="progMain">打开文件夹</button>
+    </div>
+  </div>
+<script>
+(() => {
+  const twApi = window.__TAURI__;
+  const invoke = twApi ? twApi.core.invoke : null;
+
+  function fmtBytes(b){
+    b = Number(b) || 0;
+    if (b < 1024) return b + ' B';
+    if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
+    if (b < 1024 * 1024 * 1024) return (b / 1024 / 1024).toFixed(1) + ' MB';
+    return (b / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+  }
+
+  const el = {
+    card: document.getElementById('progCard'),
+    icBox: document.getElementById('progIcBox'),
+    icDown: document.getElementById('progIcDown'),
+    icDone: document.getElementById('progIcDone'),
+    icFail: document.getElementById('progIcFail'),
+    title: document.getElementById('progTitle'),
+    sub: document.getElementById('progSub'),
+    pct: document.getElementById('progPct'),
+    speed: document.getElementById('progSpeed'),
+    fill: document.getElementById('progFill'),
+    bytes: document.getElementById('progBytes'),
+    eta: document.getElementById('progEta'),
+    chart: document.getElementById('progChart'),
+    files: document.getElementById('progFiles'),
+    error: document.getElementById('progError'),
+    cancel: document.getElementById('progCancel'),
+    bg: document.getElementById('progBg'),
+    main: document.getElementById('progMain'),
+    close: document.getElementById('progClose'),
+  };
+  const STAT_ACTIVE = '<svg class="spin" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3a9 9 0 1 1-6.4 2.6"/></svg>';
+  const STAT_DONE = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+  const STAT_FAIL = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+  const WINDOW = 2.4;
+  const MAX_ROWS = 200;
+  const TITLES = { extract: '正在解压', compress: '正在压缩', update: '正在更新压缩包', test: '正在测试', open: '正在打开', encrypt: '正在加密' };
+  const CHANNELS = { extract: 'extract', test: 'extract', open: 'extract', compress: 'compress', update: 'compress', encrypt: 'compress' };
+  const SCALES = [8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384];
+
+  const st = {
+    kind: '', channel: '', active: false, done: false, canCancel: false, cancelling: false, closing: false,
+    baseSub: '', dest: '',
+    targetPct: 0, shownPct: 0, doneBytes: 0, totalBytes: 0, outBytes: 0,
+    rate: 0, lastDone: -1, lastEventT: 0, evCount: 0,
+    elapsed: 0, finishedElapsed: 0, lastTs: 0, raf: 0, uiAcc: 0,
+    lastPctText: -1, lastSpeedText: '', lastBytesText: '', lastEtaText: '',
+    samples: [], rows: [], curFile: '', indet: false, autoTimer: 0, encPhase: 0,
+    chartW: 0, chartH: 0, chartDpr: 1, chartMax: 8,
+    theme: { grid: 'rgba(255,255,255,.06)', dark: true, text3: '#6d737d' },
+  };
+
+  function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
+  function fmtClock(sec){
+    sec = Math.max(0, Math.round(sec));
+    return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+  }
+  function refreshTheme(){
+    const css = getComputedStyle(document.documentElement);
+    const dark = document.documentElement.dataset.theme !== 'light';
+    st.theme.dark = dark;
+    st.theme.grid = dark ? 'rgba(255,255,255,.06)' : 'rgba(0,0,0,.07)';
+    st.theme.text3 = css.getPropertyValue('--text-3').trim() || (dark ? '#6d737d' : '#8b929c');
+  }
+  function measureChart(){
+    st.chartW = el.chart.clientWidth;
+    st.chartH = el.chart.clientHeight;
+    st.chartDpr = window.devicePixelRatio || 1;
+    if (!st.chartW || !st.chartH) return false;
+    const w = Math.round(st.chartW * st.chartDpr), h = Math.round(st.chartH * st.chartDpr);
+    if (el.chart.width !== w || el.chart.height !== h){ el.chart.width = w; el.chart.height = h; }
+    return true;
+  }
+  function drawChart(){
+    if (!st.chartW || !st.chartH){ if (!measureChart()) return; }
+    const w = st.chartW, h = st.chartH;
+    const c = el.chart.getContext('2d');
+    if (!c) return;
+    c.setTransform(st.chartDpr, 0, 0, st.chartDpr, 0, 0);
+    c.clearRect(0, 0, w, h);
+    const max = st.chartMax;
+    const padL = 36, padR = 8, padT = 8, padB = 8;
+    const innerW = w - padL - padR;
+    const innerH = h - padT - padB;
+    const yOf = v => padT + (1 - clamp(v, 0, max) / max) * innerH;
+    c.font = '9px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+    c.textAlign = 'right';
+    c.textBaseline = 'middle';
+    [0, max / 2, max].forEach(v => {
+      const y = Math.round(yOf(v)) + 0.5;
+      c.strokeStyle = st.theme.grid;
+      c.lineWidth = 1;
+      c.beginPath();
+      c.moveTo(padL, y);
+      c.lineTo(w - padR, y);
+      c.stroke();
+      c.fillStyle = st.theme.text3;
+      c.fillText(v >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10), padL - 6, y);
+    });
+    c.textAlign = 'right';
+    c.textBaseline = 'top';
+    c.fillStyle = st.theme.text3;
+    c.fillText('MB/s', w - padR, 1);
+    if (st.samples.length < 2) return;
+    const tStart = Math.max(0, st.elapsed - WINDOW);
+    const xOf = t => padL + clamp((t - tStart) / WINDOW, 0, 1) * innerW;
+    const pts = st.samples.map(s => ({ x: xOf(s.t), y: yOf(s.v) }));
+    const baseY = padT + innerH;
+    const grad = c.createLinearGradient(0, padT, 0, baseY);
+    grad.addColorStop(0, st.theme.dark ? 'rgba(76,194,255,.30)' : 'rgba(10,132,255,.20)');
+    grad.addColorStop(1, 'rgba(76,194,255,0)');
+    c.beginPath();
+    c.moveTo(pts[0].x, baseY);
+    pts.forEach(p => c.lineTo(p.x, p.y));
+    c.lineTo(pts[pts.length - 1].x, baseY);
+    c.closePath();
+    c.fillStyle = grad;
+    c.fill();
+    c.beginPath();
+    pts.forEach((p, i) => i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y));
+    c.strokeStyle = '#4cc2ff';
+    c.lineWidth = 2;
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    c.stroke();
+    const last = pts[pts.length - 1];
+    c.beginPath();
+    c.arc(last.x, last.y, 6, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(76,194,255,.22)';
+    c.fill();
+    c.beginPath();
+    c.arc(last.x, last.y, 3, 0, Math.PI * 2);
+    c.fillStyle = '#4cc2ff';
+    c.fill();
+  }
+  function syncIcons(mode){
+    el.icBox.style.display = mode === 'box' ? '' : 'none';
+    el.icDown.style.display = mode === 'down' ? '' : 'none';
+    el.icDone.style.display = mode === 'done' ? '' : 'none';
+    el.icFail.style.display = mode === 'fail' ? '' : 'none';
+  }
+  function pushFile(name){
+    if (!name || name === st.curFile) return;
+    const prev = st.rows[st.rows.length - 1];
+    if (prev && prev.state === 'active'){
+      prev.state = 'done';
+      prev.el.className = 'frow done';
+      prev.stat.innerHTML = STAT_DONE;
+      prev.pct.textContent = '100%';
+      prev.bar.style.transform = 'scaleX(1)';
+    }
+    st.curFile = name;
+    const stickBottom = el.files.scrollHeight - el.files.scrollTop - el.files.clientHeight < 44;
+    const row = document.createElement('div');
+    row.className = 'frow active unknown';
+    row.innerHTML =
+      '<span class="fstat">' + STAT_ACTIVE + '</span>' +
+      '<div class="fmain">' +
+        '<div class="fline"><span class="fname"></span><span class="fsize"></span><span class="fpct">0%</span></div>' +
+        '<div class="fbar"><i></i></div>' +
+      '</div>';
+    row.querySelector('.fname').textContent = name;
+    const o = { el: row, stat: row.querySelector('.fstat'), pct: row.querySelector('.fpct'), bar: row.querySelector('.fbar i'), state: 'active' };
+    st.rows.push(o);
+    el.files.appendChild(row);
+    while (st.rows.length > MAX_ROWS){
+      const old = st.rows.shift();
+      if (old.el.parentNode) old.el.parentNode.removeChild(old.el);
+    }
+    // 文件不少时列表可滚动，并自动跟随最新处理的文件
+    if (stickBottom) requestAnimationFrame(() => { el.files.scrollTop = el.files.scrollHeight; });
+  }
+  function updateTexts(){
+    if (!st.done){
+      const ip = Math.floor(st.shownPct);
+      if (ip !== st.lastPctText){ st.lastPctText = ip; el.pct.textContent = String(ip); }
+    }
+    const sp = Math.max(0, st.rate).toFixed(1);
+    if (sp !== st.lastSpeedText){ st.lastSpeedText = sp; el.speed.textContent = sp; }
+    let bt;
+    if (st.done){
+      if (st.totalBytes > 0){
+        bt = fmtBytes(Math.min(st.doneBytes, st.totalBytes)) + ' / ' + fmtBytes(st.totalBytes);
+      } else {
+        bt = fmtBytes(st.doneBytes);
+      }
+    } else if (st.kind === 'encrypt'){
+      bt = st.encPhase >= 2 ? '步骤 2/2 · 重新压缩并加密' : '步骤 1/2 · 读取原文件';
+    } else if (st.totalBytes > 0){
+      bt = fmtBytes(Math.min(st.doneBytes, st.totalBytes)) + ' / ' + fmtBytes(st.totalBytes);
+      if (st.channel === 'compress' && st.outBytes > 0) bt += ' · 压缩后 ' + fmtBytes(st.outBytes);
+    } else {
+      bt = fmtBytes(st.doneBytes);
+    }
+    if (bt !== st.lastBytesText){ st.lastBytesText = bt; el.bytes.textContent = bt; }
+    let et;
+    if (st.done && st.fail) et = st.finishedElapsed > 0 ? '用时 ' + fmtClock(st.finishedElapsed) : '';
+    else if (st.done) et = '用时 ' + fmtClock(st.finishedElapsed);
+    else if (st.kind === 'encrypt') et = '剩余 --:--';
+    else if (st.totalBytes > st.doneBytes && st.rate > 0.05) et = '剩余 ' + fmtClock((st.totalBytes - st.doneBytes) / 1048576 / st.rate);
+    else et = '剩余 --:--';
+    if (et !== st.lastEtaText){ st.lastEtaText = et; el.eta.textContent = et; }
+    let sub = st.baseSub;
+    if (st.curFile && st.active && st.kind !== 'test' && st.kind !== 'open') sub += (sub ? '  ·  当前 ' : '当前 ') + st.curFile;
+    if (el.sub.textContent !== sub) el.sub.textContent = sub;
+  }
+  function frame(ts){
+    if (!st.active) return;
+    if (!st.lastTs) st.lastTs = ts;
+    const dt = Math.min(Math.max((ts - st.lastTs) / 1000, 0), 0.05);
+    st.lastTs = ts;
+    st.elapsed += dt;
+    const diff = st.targetPct - st.shownPct;
+    if (Math.abs(diff) > 0.004){
+      const k = diff > 6 ? 13 : 8;
+      st.shownPct += diff * (1 - Math.exp(-dt * k));
+    } else {
+      st.shownPct = st.targetPct;
+    }
+    if (st.indet){
+      el.fill.style.transform = '';
+    } else {
+      el.fill.style.transform = 'scaleX(' + (st.shownPct / 100).toFixed(4) + ')';
+    }
+    const idle = performance.now() - st.lastEventT;
+    if (st.lastEventT && idle > 420) st.rate += (0 - st.rate) * (1 - Math.exp(-dt * 3.5));
+    if (st.rate < 0.01) st.rate = 0;
+    st.samples.push({ t: st.elapsed, v: st.rate });
+    const cutoff = st.elapsed - WINDOW - 0.3;
+    while (st.samples.length && st.samples[0].t < cutoff) st.samples.shift();
+    let peak = 0;
+    for (let i = 0; i < st.samples.length; i++) if (st.samples[i].v > peak) peak = st.samples[i].v;
+    const need = Math.max(8, peak * 1.25);
+    if (need > st.chartMax || need < st.chartMax * 0.5){
+      for (let i = 0; i < SCALES.length; i++){ if (SCALES[i] >= need){ st.chartMax = SCALES[i]; break; } }
+    }
+    drawChart();
+    st.uiAcc += dt;
+    if (st.uiAcc >= 0.1){ st.uiAcc = 0; updateTexts(); }
+    st.raf = requestAnimationFrame(frame);
+  }
+  function loopStart(){
+    if (st.raf) cancelAnimationFrame(st.raf);
+    st.lastTs = 0;
+    st.raf = requestAnimationFrame(frame);
+  }
+  function clearTimer(){ clearTimeout(st.autoTimer); st.autoTimer = 0; }
+
+  function begin(opts){
+    opts = opts || {};
+    clearTimer();
+    if (opts.theme) document.documentElement.dataset.theme = opts.theme === 'light' ? 'light' : 'dark';
+    st.kind = opts.kind || 'extract';
+    st.channel = CHANNELS[st.kind] || 'extract';
+    st.active = true; st.done = false; st.fail = false; st.indet = false; st.cancelling = false;
+    st.encPhase = 0;
+    st.baseSub = opts.sub || '';
+    st.dest = opts.dest || '';
+    st.canCancel = opts.canCancel !== false;
+    st.targetPct = 0; st.shownPct = 0; st.doneBytes = 0; st.totalBytes = 0; st.outBytes = 0;
+    st.rate = 0; st.lastDone = -1; st.lastEventT = 0; st.evCount = 0;
+    st.elapsed = 0; st.finishedElapsed = 0; st.uiAcc = 0;
+    st.lastPctText = -1; st.lastSpeedText = ''; st.lastBytesText = ''; st.lastEtaText = '';
+    st.samples = []; st.rows = []; st.curFile = ''; st.chartMax = 8;
+    el.files.innerHTML = '';
+    el.error.textContent = '';
+    el.error.classList.remove('show');
+    el.card.classList.remove('done', 'indet', 'fail');
+    syncIcons(st.kind === 'compress' || st.kind === 'update' || st.kind === 'encrypt' ? 'box' : 'down');
+    el.title.textContent = TITLES[st.kind] || '处理中';
+    el.sub.textContent = st.baseSub;
+    el.pct.textContent = '0';
+    el.speed.textContent = '0.0';
+    el.fill.style.transform = st.kind === 'compress' || st.kind === 'update' || st.kind === 'encrypt' ? '' : 'scaleX(0)';
+    el.bytes.textContent = '0 B / 0 B';
+    el.eta.textContent = '剩余 --:--';
+    el.cancel.classList.toggle('hidden', !st.canCancel);
+    el.cancel.disabled = false;
+    el.cancel.textContent = '取消';
+    el.bg.classList.remove('hidden');
+    el.bg.disabled = false;
+    el.bg.textContent = '关闭';
+    el.main.classList.add('hidden');
+    el.main.classList.remove('ok');
+    refreshTheme();
+    measureChart();
+    if (st.kind === 'compress' || st.kind === 'update' || st.kind === 'encrypt'){ st.indet = true; el.card.classList.add('indet'); }
+    loopStart();
+  }
+  function onEvent(channel, p){
+    if (!st.active || channel !== st.channel || !p) return;
+    const now = performance.now();
+    const done = Number(p.done) || 0, total = Number(p.total) || 0;
+    st.evCount++;
+    const hasPct = p.pct != null && Number.isFinite(Number(p.pct));
+    if (hasPct){
+      st.encPhase = Number(p.phase) || st.encPhase || 1;
+      st.targetPct = clamp(Number(p.pct), 0, 100);
+      if (st.indet){ st.indet = false; el.card.classList.remove('indet'); measureChart(); }
+      if (total > 0) st.totalBytes = total;
+    } else if (total > 0){
+      st.totalBytes = total;
+      st.targetPct = clamp(done / total * 100, 0, 100);
+      if (st.indet){ st.indet = false; el.card.classList.remove('indet'); measureChart(); }
+    } else if (st.evCount >= 1 && !st.indet){
+      st.indet = true;
+      el.card.classList.add('indet');
+    }
+    if (st.lastDone >= 0 && now - st.lastEventT > 10){
+      const dt = (now - st.lastEventT) / 1000;
+      const delta = done - st.lastDone;
+      if (delta >= 0 && dt > 0.008){
+        const inst = delta / 1048576 / dt;
+        if (inst < 30000) st.rate += (inst - st.rate) * 0.32;
+      }
+    }
+    st.lastDone = done;
+    st.lastEventT = now;
+    st.doneBytes = done;
+    if (channel === 'compress' && p.out != null) st.outBytes = Number(p.out) || 0;
+    if (p.current) pushFile(String(p.current));
+  }
+  function finish(opts){
+    opts = opts || {};
+    if (!st.active && st.done) return;
+    clearTimer();
+    st.active = false;
+    st.done = true;
+    st.fail = false;
+    if (st.raf){ cancelAnimationFrame(st.raf); st.raf = 0; }
+    if (opts.totalBytes != null){
+      st.totalBytes = Number(opts.totalBytes) || 0;
+      st.doneBytes = st.totalBytes;
+    }
+    if (opts.outBytes != null) st.outBytes = Number(opts.outBytes) || 0;
+    st.finishedElapsed = opts.elapsed != null ? Number(opts.elapsed) : st.elapsed;
+    st.targetPct = 100; st.shownPct = 100; st.indet = false;
+    el.card.classList.remove('indet', 'fail');
+    el.card.classList.add('done');
+    syncIcons('done');
+    el.title.textContent = opts.title || '完成';
+    if (opts.sub != null) st.baseSub = opts.sub;
+    st.curFile = '';
+    if (opts.dest) st.dest = opts.dest;
+    el.error.classList.remove('show');
+    st.rows.forEach(r => {
+      r.state = 'done';
+      r.el.className = 'frow done';
+      r.stat.innerHTML = STAT_DONE;
+      r.pct.textContent = '100%';
+      r.bar.style.transform = 'scaleX(1)';
+    });
+    el.pct.textContent = '100';
+    el.fill.style.transform = 'scaleX(1)';
+    const avg = st.totalBytes > 0 && st.finishedElapsed > 0.05 ? st.totalBytes / 1048576 / st.finishedElapsed : st.rate;
+    st.rate = Math.max(0, avg);
+    st.lastPctText = 100;
+    st.lastSpeedText = ''; st.lastBytesText = ''; st.lastEtaText = '';
+    updateTexts();
+    el.bytes.textContent = st.totalBytes > 0 ? (fmtBytes(st.totalBytes) + ' / ' + fmtBytes(st.totalBytes)) : fmtBytes(st.doneBytes);
+    el.eta.textContent = '用时 ' + fmtClock(st.finishedElapsed);
+    el.cancel.classList.add('hidden');
+    el.bg.classList.remove('hidden');
+    el.bg.textContent = '关闭';
+    if (st.dest){
+      el.main.classList.remove('hidden');
+      el.main.classList.add('ok');
+      el.main.textContent = '打开文件夹';
+    } else {
+      el.main.classList.add('hidden');
+    }
+    measureChart();
+    drawChart();
+    if (opts.autoClose){
+      st.autoTimer = setTimeout(() => { closeWindow(); }, Number(opts.autoClose) || 800);
+    }
+  }
+  function failShow(r){
+    if (!st.active && st.done) return;
+    clearTimer();
+    st.active = false;
+    st.done = true;
+    st.fail = true;
+    if (st.raf){ cancelAnimationFrame(st.raf); st.raf = 0; }
+    if (r.elapsed != null) st.finishedElapsed = Number(r.elapsed) || 0;
+    if (r.totalBytes != null){ st.totalBytes = Number(r.totalBytes) || 0; st.doneBytes = Math.min(st.doneBytes, st.totalBytes); }
+    st.curFile = '';
+    // 失败后停止所有进行中的动画：当前文件行的转圈与不确定进度条改为静止的红叉状态
+    st.rows.forEach(r => {
+      if (r.state === 'active' || r.state === 'unknown'){
+        r.state = 'fail';
+        r.el.className = 'frow fail';
+        r.stat.innerHTML = STAT_FAIL;
+        r.pct.textContent = '';
+        r.bar.style.transform = 'scaleX(0)';
+      }
+    });
+    el.card.classList.remove('indet', 'done');
+    el.card.classList.add('fail');
+    syncIcons('fail');
+    el.title.textContent = r.title || '操作失败';
+    st.baseSub = r.sub || '';
+    el.sub.textContent = st.baseSub;
+    const detail = r.detail != null ? String(r.detail) : '';
+    el.error.textContent = detail;
+    el.error.classList.toggle('show', !!detail);
+    el.cancel.classList.add('hidden');
+    el.cancel.disabled = false;
+    el.bg.classList.remove('hidden');
+    el.bg.textContent = '关闭';
+    el.main.classList.add('hidden');
+    el.main.classList.remove('ok');
+    updateTexts();
+    refreshTheme();
+  }
+  function applyResult(r){
+    if (!r || typeof r !== 'object') return;
+    if (r.ok) finish(r);
+    else failShow(r);
+  }
+  async function closeWindow(){
+    if (st.closing) return;
+    st.closing = true;
+    if (st.active){
+      st.cancelling = true;
+      el.cancel.disabled = true;
+      el.cancel.textContent = '正在取消…';
+      if (invoke){
+        try { await invoke(st.channel === 'compress' ? 'cancel_compress' : 'cancel_extract'); } catch (e) {}
+      }
+    }
+    if (invoke){
+      try { await invoke('progress_close'); } catch (e) {}
+    }
+    setTimeout(() => { st.closing = false; }, 800);
+  }
+  function cancel(){
+    if (!st.active || st.cancelling || !st.canCancel) return;
+    st.cancelling = true;
+    el.cancel.disabled = true;
+    el.cancel.textContent = '正在取消…';
+    el.title.textContent = '正在取消';
+    if (invoke){
+      invoke(st.channel === 'compress' ? 'cancel_compress' : 'cancel_extract').catch(() => {});
+    }
+  }
+  el.cancel.addEventListener('click', cancel);
+  el.bg.addEventListener('click', closeWindow);
+  el.close.addEventListener('click', closeWindow);
+  el.main.addEventListener('click', () => {
+    if (!st.done || !st.dest) return;
+    if (invoke) invoke('reveal_path', { path: st.dest, select: false }).catch(() => {});
+    closeWindow();
+  });
+  if (window.ResizeObserver){
+    try { new ResizeObserver(() => { if (st.active){ measureChart(); drawChart(); } }).observe(el.chart); } catch (e) {}
+  }
+
+  function boot(){
+    if (!invoke) return;
+    if (twApi.event){
+      twApi.event.listen('extract-progress', (e) => onEvent('extract', e.payload));
+      twApi.event.listen('compress-progress', (e) => onEvent('compress', e.payload));
+      twApi.event.listen('progress-init', (e) => begin(e.payload));
+      twApi.event.listen('progress-result', (e) => applyResult(e.payload));
+      twApi.event.listen('progress-close-request', () => closeWindow());
+    }
+    invoke('progress_state').then(state => {
+      const init = state && state.init;
+      const result = state && state.result;
+      if (init) begin(init);
+      if (result) applyResult(result);
+    }).catch(() => {});
+  }
+  // 整窗拖拽：除按钮、滚动条、错误文本外，卡片任意位置与窗口空白边距都可拖动
+  (function initDrag(){
+    const tw = window.__TAURI__;
+    if (!tw || !tw.window) return;
+    const win = tw.window.getCurrentWindow();
+    const PosCtor = tw.window.PhysicalPosition;
+    const card = document.getElementById('progCard');
+    const capEl = document.documentElement;
+    const IGNORE = 'button, a, input, select, textarea, .prog-error, .prog-close';
+    let drag = null;
+    function stopDrag(){
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      document.body.classList.remove('prog-dragging');
+      if (d.raf) cancelAnimationFrame(d.raf);
+      try {
+        if (capEl.hasPointerCapture && capEl.hasPointerCapture(d.pointerId)) capEl.releasePointerCapture(d.pointerId);
+      } catch (e) {}
+    }
+    function hitScrollbar(x, y, node){
+      if (!node) return false;
+      const r = node.getBoundingClientRect();
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom) return false;
+      // 垂直滚动条位于右侧约 6~8px
+      return node.scrollHeight > node.clientHeight + 1 && x >= r.right - 10;
+    }
+    document.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.isPrimary === false) return;
+      const t = e.target;
+      if (t && t.closest && t.closest(IGNORE)) return;
+      if (hitScrollbar(e.clientX, e.clientY, card)) return;
+      if (t && t.closest && hitScrollbar(e.clientX, e.clientY, t.closest('.prog-files'))) return;
+      stopDrag();
+      const d = {
+        pointerId: e.pointerId,
+        sx: e.screenX, sy: e.screenY,
+        nx: e.screenX, ny: e.screenY,
+        base: null,
+        dpr: window.devicePixelRatio || 1,
+        raf: 0,
+      };
+      drag = d;
+      document.body.classList.add('prog-dragging');
+      try { capEl.setPointerCapture(e.pointerId); } catch (err) {}
+      if (e.cancelable) e.preventDefault();
+      win.outerPosition().then(pos => {
+        if (drag !== d) return;
+        d.base = { x: pos.x, y: pos.y };
+        d.dpr = window.devicePixelRatio || 1;
+      }).catch(() => { if (drag === d) stopDrag(); });
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      if ((e.buttons & 1) === 0){ stopDrag(); return; }
+      const d = drag;
+      d.nx = e.screenX; d.ny = e.screenY;
+      if (!d.base || d.raf) return;
+      d.raf = requestAnimationFrame(() => {
+        d.raf = 0;
+        if (drag !== d || !d.base) return;
+        const dpr = d.dpr || window.devicePixelRatio || 1;
+        const x = Math.round(d.base.x + (d.nx - d.sx) * dpr);
+        const y = Math.round(d.base.y + (d.ny - d.sy) * dpr);
+        const pos = PosCtor ? new PosCtor(x, y) : { x, y };
+        Promise.resolve(win.setPosition(pos)).catch(() => {});
+      });
+    });
+    window.addEventListener('pointerup', stopDrag);
+    window.addEventListener('pointercancel', stopDrag);
+    capEl.addEventListener('lostpointercapture', stopDrag);
+    window.addEventListener('blur', stopDrag);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) stopDrag(); });
+  })();
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
+</script>
+</body>
+</html>

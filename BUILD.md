@@ -1,0 +1,143 @@
+# BunnyZip 项目迁移包（2026-12-23）
+
+自用 Windows 解压缩软件：Tauri 2 + 自研前端（`archiver/dist/`）+ 7z.dll FFI。
+
+## 包内目录
+
+| 目录 | 说明 |
+| --- | --- |
+| `archiver/` | 全部源码：`src-tauri/`（Rust 后端）、`dist/`（`index.html` 主界面 + `progress.html` 独立进度小窗 + 字体/图标）、`installer/BunnyZip.nsi`（NSIS 安装脚本）、`ctxdll/`（右键菜单 COM 组件）、`shell/`（Win11 稀疏包清单） |
+| `BunnyZip/` | 可直接运行的成品目录：`BunnyZip.exe`、`BunnyZip-Setup-1.3.0.exe`、`7z.dll`、`WebView2Loader.dll`、`bunnyzip_ctx.dll`、`icons\`、`shell\`、许可文件 |
+| `vendor/7zip/` | 7-Zip 官方 DLL/EXE 与许可（构建与运行依赖 `7z.dll`） |
+| `tools/mingw64/bin/` | 构建时只需其中的 `windres.exe` 及依赖 DLL（已随包提供，无需另装 MSYS2/MinGW） |
+| `tools/windres-wrap/` | `windres.exe` 预处理兼容包装器源码（迁移包缺 `cc1.exe`，见下方「工具链说明」） |
+| `tools/nsis/nsis-3.11/` | 打包安装程序用的 `makensis.exe` |
+| `tools/rustup-init.exe` | 新电脑未装 Rust 时用于安装 |
+| `tools/devtools/` | CDP 调试脚本（`eval.py` / `cdp.py`） |
+| `assets/icons-src/` | 文件关联图标的原始 PNG（及 PSD）素材 |
+| `prototypes/` | UI 原型 HTML |
+| `.workbuddy/memory/` | 开发记录（2026-12-22.md、2026-12-23.md），含踩坑与关键结论 |
+
+## 新电脑准备
+
+1. 安装 Rust（GNU 工具链 `x86_64-pc-windows-gnu`）：
+   - 运行 `tools\rustup-init.exe`，或已装 rustup 时执行 `rustup default stable-x86_64-pc-windows-gnu`
+   - 原开发机版本：rustc/cargo 1.100.1，任何较新的 stable 均可
+2. WebView2 Runtime：Win11 自带，Win10 通常已装（没有则装 Evergreen Runtime）
+3. 解压本包推荐用 7-Zip 或 Windows 11 资源管理器
+4. 可选：Node.js（仅用于 `node --check` 校验前端 JS 语法）、Python（运行 `tools/devtools` 调试脚本）
+
+> 无需安装 Visual Studio：`.cargo/config.toml` 已配置 `linker = "rust-lld"` + `link-self-contained=yes`。
+
+## 构建 exe
+
+Git Bash（进入解压出来的项目根目录）：
+
+```bash
+export PATH="$PWD/tools/mingw64/bin:$PATH"
+cd archiver/src-tauri
+cargo build --release --features custom-protocol
+cp target/release/bunnyzip.exe ../../BunnyZip/BunnyZip.exe
+```
+
+Windows 终端（cmd）：
+
+```bat
+set PATH=%CD%\tools\mingw64\bin;%PATH%
+cd archiver\src-tauri
+cargo build --release --features custom-protocol
+copy /Y target\release\bunnyzip.exe ..\..\BunnyZip\BunnyZip.exe
+```
+
+注意：
+
+- **必须加 `--features custom-protocol`**，让前端资源嵌入 exe；直接 `cargo build` 是 dev 模式，窗口会空白。
+- **工具链说明（windres 包装器）**：迁移包里的 `tools/mingw64/bin/` 只有 bin，缺 gcc 的 `lib/gcc/.../cc1.exe` 及 `libwinpthread-1.dll`、`libgcc_s_seh-1.dll`，GNU windres 默认调 gcc 预处理 `.rc` 会报 `preprocessing failed`。现 `tools/mingw64/bin/windres.exe` 是 Rust 写的小包装器（源码 `tools/windres-wrap/windres_wrap.rs`），真正程序改名为同目录 `windres-real.exe`；包装器调用它并加 `--preprocessor <自身>`，预处理器模式把 `.rc` 原样输出（Tauri 生成的 `resource.rc` 无 `#include`/`#ifdef`）。**不要把 `windres-real.exe` 改名回 `windres.exe` 覆盖包装器**；需要重编包装器时：`rustc -O tools/windres-wrap/windres_wrap.rs -o tools/mingw64/bin/windres.exe`。
+- 首次构建会联网下载 crates。`archiver/src-tauri/.cargo/config.toml` 与 `archiver/ctxdll/.cargo/config.toml` 使用 `rsproxy.cn` 稀疏镜像；若不可用，删掉该配置文件改用官方源，或换成其他镜像。
+- 覆盖 `BunnyZip.exe` 前先结束正在运行的 BunnyZip 进程（否则文件被占用）。
+- 运行目录必须具备 `7z.dll` 与 `WebView2Loader.dll`（缺后者进程会 0xC0000135 静默退出）。
+
+## 重新打包安装程序
+
+```bash
+cd archiver/installer
+../../tools/nsis/nsis-3.11/makensis.exe BunnyZip.nsi
+```
+
+输出 `BunnyZip/BunnyZip-Setup-<版本>.exe`（版本取 `BunnyZip.nsi` 的 `APP_VERSION`，含 `icons\*.ico`）。除非用户明确要求，平时无需重打安装包。
+
+- Git Bash 下若路径被自动转换导致报错，前面加 `MSYS2_ARG_CONV_EXCL='*'`。
+- `BunnyZip.nsi` 文件必须保留 **UTF-8 BOM**（脚本含中文，无 BOM 会被 makensis 按 ACP 读取而乱码）。
+
+## 可选：重编右键菜单 COM DLL
+
+```bash
+cd archiver/ctxdll
+cargo build --release
+cp target/release/bunnyzip_ctx.dll ../../BunnyZip/
+```
+
+（`src/bin/comtest.rs` 是 COM 逻辑测试工具，可用于手动验证。）
+
+## 调试（可选）
+
+需要看页面 / 跑 JS 时，启动前设置环境变量开放 CDP：
+
+```
+WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222 --remote-allow-origins=* --no-sandbox
+```
+
+- `python tools/devtools/eval.py <js文件> main` 在主窗口执行 JS；目标换成 `progress` 即进度小窗。
+- 需要较新版本的 WebView2 才支持 `--remote-debugging-port`。
+
+## 1.2.0 新增功能与配置
+
+菜单所有原「原型占位」项均已接入真实实现：
+
+- **最近文件 / 清除最近记录**：`recent.json`（`%APPDATA%\com.rin75.bunnyzip\recent.json`，最多 12 条），打开/另存/粘贴后自动刷新，文件不存在标「已丢失」。
+- **另存为**（Ctrl+Shift+S）：复制当前包到新路径并切换为当前包，写入最近记录。
+- **删除压缩包**（Ctrl+Delete）：走 `SHFileOperationW` 移入回收站（不永久删除），失败自动恢复。
+- **重命名**（F2）：基于 7z `IArchiveUpdateCallback` 的 `newData=0 && newProps=1` 改名压缩包内条目（7z/zip 通用），保留原条目压缩数据；校验非法字符与重名。
+- **复制 / 粘贴**（Ctrl+C / Ctrl+V）：复制压缩包内条目，可跨压缩包粘贴到目标目录（自动解压到临时目录后写回），重名追加 ` (2)`。
+- **压缩包注释**（Ctrl+M）：7z 格式本身无压缩包级注释，条目注释也只读，故存本机 `comments.json`（按压缩包路径），清空即删除。
+- **修复压缩包**：逐条 `extract_some` 到临时目录，成功的条目重建为 7z（zip 输出 zip），带进度与取消，返回恢复/跳过数量。
+- **扫描恶意软件**：本地启发式（可执行/脚本扩展名、双扩展名伪装、autorun.inf、RTL 控制字符、隐藏/系统属性、尾部点/空格），结果列表可一键移除可疑条目。
+- **检查更新**：WinHTTP 请求更新源 JSON 清单 `{version,url,notes}`。更新源按顺序读取环境变量 `BUNNYZIP_UPDATE_URL` 或文件 `%APPDATA%\com.rin75.bunnyzip\update_url.txt` 第一行；未配置时显示「离线版本检查」并只比较本地版本。
+- **标题栏拖拽**：不再用 `data-tauri-drag-region`（`startDragging()` 在 Windows 无边框透明窗下会卡住/粘鼠标），改为前端指针事件 + `outerPosition()`/`setPosition()` 手动移动（按 `devicePixelRatio` 换算，rAF 节流，`pointerup/pointercancel/lostpointercapture/blur/visibilitychange/(buttons&1)===0` 兜底停止，双击最大化）。`progress.html` 同样处理。**`capabilities/default.json` 必须包含 `core:window:allow-set-position` 与 `core:window:allow-outer-position`**，否则 `setPosition` 会因 ACL 被拒而拖不动。
+
+可选单测（需带 mingw PATH；旧的 sevenz 测试已补 `Conflict::Overwrite` 参数）：
+
+```bash
+cd archiver/src-tauri
+cargo test --release --bin bunnyzip scan::tests::flags_risky_entries
+cargo test --release --bin bunnyzip update::tests::compares_versions
+```
+
+## 1.3.0 新增功能与改动
+
+> 1.3.0 已打包为 `BunnyZip/BunnyZip-Setup-1.3.0.exe`（2026-12-24 10:09，含上述全部改动与隐藏启动收尾修复），旧 1.2.0 安装包已移除。
+
+- **网格视图缩略图**：所有网格缩放级别（`zoomLevel > 0`）都显示图片缩略图，列表视图（level 0）不显示；`flushThumbs` 统一按 320 取图，`IntersectionObserver` 懒加载。
+- **设置界面新布局**：左侧分类导航（外观 / 压缩 / 系统集成）+ 实时搜索（`#setSearch` / `#setNav`），右侧卡片列表（图标 + 名称 + 描述 + 控件/开关），主题改为 `#themeSeg` 分段按钮（跟随系统 / 浅色 / 深色）。设置项本身不变。
+- **启动不闪主窗**：`tauri.conf.json` 主窗 `visible:false`，`setup` 钩子里对非隐藏启动再 `show/focus`；右键「解压到 / 解压到当前 / 快速压缩」（`--extract-here` / `--extract-to` / `--quick7z` / `--quickzip`）走 `start_hidden`，只显示进度小窗；前端前置步骤失败/取消时调 `show_main_window`（`ensureMainVisible`）兜底显示主窗。
+- **进度小窗整窗可拖**：`progress.html` 的 `initDrag` 改为 `document` 级 `pointerdown`，除 `button` / 滚动条（`.prog-files` 与卡片右侧 10px）/ `.prog-error` 外，卡片与窗口透明边距都能拖动；指针捕获挂在 `documentElement`，拖拽期间 `body` 加 `.prog-dragging`。**光标保持普通箭头，不用 `grab/grabbing`**（与主窗口标题栏一致）。
+- **进度窗文件列表可滚动**：`.prog-files` `max-height:148px; overflow-y:auto`，`MAX_ROWS=200`，距底 <44px 时新条目自动滚到底。
+- **加密压缩包**：命令 `encrypt_archive(password, level)`，仅支持 7z/zip：解压到临时目录后按原格式带密码重压（zip 用 `em=AES256`，7z 用 `he=true`），校验、备份旧包、失败回滚；临时输出必须保留目标扩展名（`encnew.<fmt>`），否则 7z.dll 不按对应格式处理器识别。前端 `#encryptOverlay` 弹窗，菜单「工具 → 加密压缩包…」；进度窗 `kind:'encrypt'`（标题「正在加密」，复用 `compress` 通道）。
+- **表头列宽可拖拽**：每个 `.th` 追加 `.col-resizer` 手柄，pointer 事件改 `--cols` 像素宽，持久化到 `localStorage` 的 `bunnyzip.colwidths.v1`，双击手柄恢复默认；点手柄不触发排序。
+- **最大化按钮状态**：`#winMax` 内分 `#winMaxIcon` / `#winRestoreIcon`，窗口 `onResized` 后按 `isMaximized()` 切换图标与提示（「最大化」↔「向下还原」）。
+- **右键/CLI 流程收尾不再弹主窗**：`AppState` 记录 `cli_hidden_origin`（启动时 `start_hidden`）与 `progress_from_hidden`（`progress_open` 时快照）；隐藏来源的流程在 `progress_close` 时直接 `app.exit(0)`，不再 `show` 主窗口。同名冲突弹窗（在主窗口 DOM 里）会先 `progress_show_main()` 显示主窗，选择后 `progress_open` 再隐藏主窗；只有 `show_main_window()`（前置失败/取消，用户需要回到主窗操作）才会清除 `cli_hidden_origin`。密码提示的 `progress_show_main` 不清除来源标记。
+- **关闭窗口的进程收尾**：`on_window_event` 里主窗口 `CloseRequested` → `app.exit(0)`（隐藏的进度小窗常驻，否则关主窗后进程会残留后台）；进度小窗 `CloseRequested`（Alt+F4）被拦截并发 `progress-close-request` 给前端走统一的取消+`progress_close` 流程（前端 `boot()` 监听该事件）。
+- **已在主窗口内（非 CLI）触发时行为不变**：关闭进度小窗仍回到主窗口；主窗口 X 关闭即退出进程。
+- **右键菜单实际启动的是安装目录的 exe**（`C:\Program Files\BunnyZip\BunnyZip.exe`），更新 `BunnyZip/BunnyZip.exe` 后还必须把安装目录的 exe 同步替换（需管理员权限或重打安装包），否则右键仍走旧版会闪主窗。
+- **进度窗拖拽验证**（隔离实例 + CDP `Input.dispatchMouseEvent`）：标题/百分比/图表/文件列表/透明边距均可拖且松手即停；关闭、取消/底部按钮、文件列表滚动条不触发拖拽；文件列表滚轮仍可滚动。CDP 合成事件的 `screenX` 会带 DPI 倍率，移动像素数看起来偏大，真实鼠标为 1:1。
+- **CLI 隐藏主窗验证**：`BunnyZip.exe --extract-to <zip>` 实测主窗 `isVisible()===false`、进度窗 `visible===true`，压缩包内容正常解压到同名子目录。用 Win32 `IsWindowVisible` 3ms 轮询复核：`--extract-to` / `--quick7z` 全程主窗口从未可见，完成后点小窗「关闭」进程 0.05s 内以 code 0 退出；同名冲突时主窗仅用于展示冲突弹窗，选完后隐藏，完成后同样直接退出。
+
+## 关键实现备忘
+
+- **独立进度小窗**：`tauri.conf.json` 预声明隐藏窗口 `progress`（`url=progress.html`，560×620，透明无边框置顶，`visible=false`）。`progress_open` 保存 init、隐藏主窗、显示小窗；`progress_finish` 回传结果；`progress_close` 关闭小窗恢复主窗；`progress_show_main` / `progress_resume` 用于中途密码弹窗时切换窗口。不要改成运行命令里动态 `WebviewWindowBuilder::build()`，在 Tauri 2 里会卡死。
+- **进度计算**：7z 的 `SetCompleted` 回调是累计已处理字节数，`sevenz.rs` 里用 `cb_done`（取 max）驱动，避免压缩卡 0%/1%、解压提前 100%。
+- **同名冲突**：`extract_conflicts` 预扫描 + `#conflictOverlay` 弹窗（覆盖 / 保留两者 / 跳过 / 取消）；`Conflict::Rename` 走 `unique_path` 生成 `name (2).ext`。
+- **密码管理器**：`pwmgr.rs` 用 DPAPI（当前用户）加密后写 `%APPDATA%\com.rin75.bunnyzip\passwords.dat`；菜单 `pwmgr` 打开管理弹窗。
+- **文件关联**：ProgID `BunnyZip.zip/.7z/.rar/.iso/.wim` + `BunnyZip.Archive`（其余格式通用），`DefaultIcon` 指向 `<安装目录>\icons\*.ico`；图标由 `assets/icons-src` 的 PNG 用 Pillow 转多尺寸 ICO。
+- **主题**：设置里 `#themeSeg` 分段按钮切换 `light / dark / system`，跟随系统用 `matchMedia('(prefers-color-scheme: dark)')`；进度小窗按 `init.theme` 同步。
+- 更多细节见 `.workbuddy/memory/2026-12-23.md`。

@@ -1,0 +1,22 @@
+# 构建产物
+/archiver/src-tauri/target/
+/archiver/ctxdll/target/
+/archiver/src-tauri/gen/schemas/
+
+# 打包产物与本地运行目录里的可执行文件（成品请从 Releases 下载）
+/BunnyZip/*.exe
+
+# 本地构建工具链（体积大，按 BUILD.md「新电脑准备」自行安装）
+/tools/mingw64/
+/tools/nsis/
+/tools/rustup-init.exe
+
+# AI 协作记录（本地开发笔记，不公开）
+/.workbuddy/
+
+# 系统与编辑器杂物
+Thumbs.db
+desktop.ini
+.DS_Store
+*.log
+*.tmp
