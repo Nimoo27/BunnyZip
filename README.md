@@ -1,14 +1,28 @@
 # BunnyZip
 
-一个自用的 Windows 桌面解压缩软件：Tauri 2 + 自研前端（原生 HTML/CSS/JS）+ 7z.dll FFI，界面简洁、无广告、无捆绑。
+**新一代压缩软件，让压缩高效又好看。**
 
-## 功能
+BunnyZip 是一款面向当下审美的 Windows 压缩软件，完全免费。告别传统压缩软件陈旧繁杂的界面，以现代极简设计呈现：支持深色与浅色主题，布局干净有序，上手自然。
 
-- 压缩 / 解压 / 预览：支持 zip、7z、rar、iso、wim 等 7-Zip 支持的格式；列表与网格（图片缩略图）两种视图
-- 压缩包管理：加密 / 更改密码 / 取消加密（AES-256）、重命名条目、复制粘贴、修复压缩包、扫描可疑条目
-- 密码管理器：密码由 Windows DPAPI 加密后保存在本机
-- 系统集成：右键菜单（解压 / 快速压缩等）、文件关联与图标、命令行 `--extract-here` / `--extract-to` / `--quick7z` / `--quickzip`
-- 体验：浅色 / 深色主题、可拖拽调整的列宽与信息面板、独立进度小窗、拖放压缩包到窗口直接打开
+## 特点
+
+- **精致现代界面**：信息分区清晰，文件列表、压缩信息、参数面板一目了然，浏览长列表时舒适不杂乱。
+- **稳定高效处理**：支持 zip、7z、rar、iso、wim 等主流格式，快速读取、测试、解压，实时显示压缩率。
+- **安全加密归档**：支持 AES-256 加密创建压缩包，可更改密码或取消加密，保护图纸、项目资料等敏感文件。
+- **一体化文件管理**：内置图片预览、完整性测试、添加/删除文件、修复压缩包、单独解压，不必来回切换文件夹。
+- **为创作者与办公用户打造**：设计师、运营与日常用户都适用，去掉多余弹窗与繁杂功能，回归工具本身。
+
+---
+
+**A new-generation archive manager that makes zipping fast and good-looking.**
+
+BunnyZip is a free archive manager for Windows, designed for modern taste. Leave dated, cluttered interfaces behind: a minimal, refined design with dark and light themes, clear layout, and a natural learning curve.
+
+- **Refined, modern interface**: Clear sections for files, archive info, and options — comfortable to browse even in long lists.
+- **Fast and reliable**: Supports zip, 7z, rar, iso, wim and more — quick to read, test, and extract, with real-time compression ratio.
+- **Secure archiving**: Create AES-256 encrypted archives, change passwords, or remove encryption to protect drawings and project data.
+- **All-in-one file management**: Image previews, integrity tests, add/delete files, archive repair, and per-file extraction — no jumping between folders.
+- **Made for creators and everyday work**: Suited to designers, operations, and daily users alike — no pop-ups, no clutter, just the tool itself.
 
 ## 目录结构
 
