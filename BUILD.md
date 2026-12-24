@@ -7,7 +7,7 @@
 | 目录 | 说明 |
 | --- | --- |
 | `archiver/` | 全部源码：`src-tauri/`（Rust 后端）、`dist/`（`index.html` 主界面 + `progress.html` 独立进度小窗 + 字体/图标）、`installer/BunnyZip.nsi`（NSIS 安装脚本）、`ctxdll/`（右键菜单 COM 组件）、`shell/`（Win11 稀疏包清单） |
-| `BunnyZip/` | 可直接运行的成品目录：`BunnyZip.exe`、`BunnyZip-Setup-1.3.2.exe`、`7z.dll`、`WebView2Loader.dll`、`bunnyzip_ctx.dll`、`icons\`、`shell\`、许可文件 |
+| `BunnyZip/` | 可直接运行的成品目录：`BunnyZip.exe`、`BunnyZip-Setup-1.3.3.exe`、`7z.dll`、`WebView2Loader.dll`、`bunnyzip_ctx.dll`、`icons\`、`shell\`、许可文件 |
 | `vendor/7zip/` | 7-Zip 官方 DLL/EXE 与许可（构建与运行依赖 `7z.dll`） |
 | `tools/mingw64/bin/` | 构建时只需其中的 `windres.exe` 及依赖 DLL（已随包提供，无需另装 MSYS2/MinGW） |
 | `tools/windres-wrap/` | `windres.exe` 预处理兼容包装器源码（迁移包缺 `cc1.exe`，见下方「工具链说明」） |
@@ -147,6 +147,11 @@ cargo test --release --bin bunnyzip update::tests::compares_versions
 - **根因**：传统（Win10 / Win11「显示更多选项」/ 新式注册失败回退）右键菜单里，1.3.1 的 `write_legacy` 在父键写了 `SubCommands = ""` 并把子项放在父键自己的 `shell\<verb>` 下。`SubCommands` 只接受分号分隔的**系统内置命令名列表**（空串表示没有子命令），Explorer 不会把父键下的 `shell` 子项当作子菜单，所以只显示一级「BunnyZip」且悬停不展开。
 - **修复**：父键改 `ExtendedSubCommandsKey` 指向独立容器键（`HKCU\Software\Classes\BunnyZip.Menu.File` / `BunnyZip.Menu.Bg`），子项（`compress` / `to7z` / `tozip`）放在容器键的 `shell\<verb>` 下，各自带 `MUIVerb`、`Icon`、`command`；父键默认值留空（不设），不再写 `SubCommands`。这是 Win7 起官方支持的级联菜单写法，且 HKCU 免提权。`remove_legacy_keys` 同步删除两个容器键；覆盖安装时 `--register-menu` 会先清旧键再按新结构重写。
 - **验证**：新增单测 `ctxmenu::tests::legacy_cascade_shape`（`cargo test --release legacy_cascade_shape`）校验父键与两个容器键、三组子项及 `command` 键结构后清理。旧菜单实际悬停展开需在 Win10 机器上目测确认。
+
+### 1.3.3 补充：文件夹右键补上 BunnyZip
+
+- 传统菜单的 `Software\Classes\*\shell` 只匹配文件、不匹配文件夹，`write_legacy` 之前只写了 `*`、`Directory\Background`，漏了 `Directory\shell`（`DIR_KEY` 常量早就有但没写入），所以旧菜单下文件夹图标右键完全没有 BunnyZip。
+- 现在 `write_legacy` 也会写 `Software\Classes\Directory\shell\BunnyZip`，`ExtendedSubCommandsKey` 复用 `BunnyZip.Menu.File`（`%1` 对文件夹同样展开为文件夹路径），子项为 添加到压缩包… / 压缩为 .7z / 压缩为 .zip。Win11 新式菜单的 AppxManifest 本来就有 `Directory` 项，不受影响。单测补了 `DIR_KEY` 断言。
 
 ## 关键实现备忘
 

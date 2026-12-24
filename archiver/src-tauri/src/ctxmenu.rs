@@ -305,6 +305,15 @@ fn write_legacy(exe: &str, icon: &str) -> Result<(), String> {
         )?;
     }
 
+    // 文件夹图标（`*` 只管文件，文件夹必须单独注册在 Directory\shell）
+    let dir_values: &[(&str, &str)] = &[
+        ("MUIVerb", "BunnyZip"),
+        ("Icon", icon),
+        ("ExtendedSubCommandsKey", FILE_MENU_NAME),
+        ("MultiSelectModel", "Player"),
+    ];
+    write_key(DIR_KEY, None, dir_values)?;
+
     // 文件夹空白处
     let bg_values: &[(&str, &str)] = &[
         ("MUIVerb", "BunnyZip"),
@@ -437,6 +446,7 @@ mod tests {
         remove_legacy_keys();
         write_legacy(exe, icon).unwrap();
         assert!(key_exists(STAR_KEY));
+        assert!(key_exists(DIR_KEY));
         assert!(key_exists(BG_KEY));
         assert!(key_exists(FILE_MENU_KEY));
         assert!(key_exists(BG_MENU_KEY));

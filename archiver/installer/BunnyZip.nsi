@@ -4,7 +4,7 @@
 !include "FileFunc.nsh"
 
 !define APP_NAME "BunnyZip"
-!define APP_VERSION "1.3.2"
+!define APP_VERSION "1.3.3"
 !define APP_EXE "BunnyZip.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\BunnyZip"
 !define SRC "..\..\BunnyZip"
