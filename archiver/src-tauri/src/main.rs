@@ -1145,14 +1145,22 @@ async fn image_thumbnails(
     state: State<'_, AppState>,
     indices: Vec<u32>,
     size: Option<u32>,
+    password: Option<String>,
 ) -> Result<Vec<ThumbItem>, String> {
     if indices.is_empty() {
         return Ok(vec![]);
     }
-    let (ap, pw) = {
+    let supplied = password.filter(|s| !s.is_empty());
+    let (ap, pw, path_key) = {
         let g = state.archive.lock().unwrap();
         match g.as_ref() {
-            Some(a) => (a.path.clone(), a.password().map(|s| s.to_string())),
+            Some(a) => (
+                a.path.clone(),
+                supplied
+                    .clone()
+                    .or_else(|| a.password().map(|s| s.to_string())),
+                a.path.clone(),
+            ),
             None => return Ok(vec![]),
         }
     };
@@ -1182,25 +1190,43 @@ async fn image_thumbnails(
             .join("BunnyZip")
             .join(format!("thumb-{}-{}", std::process::id(), nanos));
         let extracted = arch.extract_flat(&valid, &tmp, &names, |_, _, _, _| {});
-        let mut out = Vec::new();
-        if extracted.is_ok() {
-            for &idx in &valid {
-                let file = tmp.join(&names[&idx]);
-                let data = std::fs::read(&file).ok().and_then(|bytes| {
-                    let img = image::load_from_memory(&bytes).ok()?;
-                    let thumb = img.thumbnail(max, max);
-                    let mut cur = std::io::Cursor::new(Vec::new());
-                    thumb.write_to(&mut cur, image::ImageFormat::Jpeg).ok()?;
-                    Some(format!("data:image/jpeg;base64,{}", b64_encode(cur.get_ref())))
-                });
-                out.push(ThumbItem { index: idx, data });
+        if let Err(e) = extracted {
+            let _ = std::fs::remove_dir_all(&tmp);
+            // 密码错误/缺失要告诉前端去弹密码框；其他解压失败按无缩略图处理
+            if e.contains("密码") {
+                return Err(e);
             }
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::new();
+        for &idx in &valid {
+            let file = tmp.join(&names[&idx]);
+            let data = std::fs::read(&file).ok().and_then(|bytes| {
+                let img = image::load_from_memory(&bytes).ok()?;
+                let thumb = img.thumbnail(max, max);
+                let mut cur = std::io::Cursor::new(Vec::new());
+                thumb.write_to(&mut cur, image::ImageFormat::Jpeg).ok()?;
+                Some(format!("data:image/jpeg;base64,{}", b64_encode(cur.get_ref())))
+            });
+            out.push(ThumbItem { index: idx, data });
         }
         let _ = std::fs::remove_dir_all(&tmp);
         Ok(out)
     })
     .await
     .map_err(|e| format!("缩略图线程异常：{}", e))?;
+    // 本次传入的密码验证通过：缓存到当前归档，后续解压/打开不用再次输入
+    if let (Ok(items), Some(p)) = (&res, supplied) {
+        if !items.is_empty() {
+            if let Ok(mut g) = state.archive.lock() {
+                if let Some(a) = g.as_mut() {
+                    if a.path == path_key {
+                        a.set_password(Some(p));
+                    }
+                }
+            }
+        }
+    }
     res
 }
 
@@ -1987,11 +2013,27 @@ fn main() {
         return;
     }
     if raw.iter().any(|a| a == "--register-menu") {
-        let _ = ctxmenu::set_enabled(true);
+        // 安装器会读取退出码与输出，失败时提醒用户，而不是静默成功
+        match ctxmenu::set_enabled(true) {
+            Ok(r) if r.enabled => {
+                println!("{}", r.note);
+            }
+            Ok(r) => {
+                println!("{}", r.note);
+                std::process::exit(1);
+            }
+            Err(e) => {
+                println!("{}", e);
+                std::process::exit(1);
+            }
+        }
         return;
     }
     if raw.iter().any(|a| a == "--unregister-menu") {
-        let _ = ctxmenu::set_enabled(false);
+        if let Err(e) = ctxmenu::set_enabled(false) {
+            println!("{}", e);
+            std::process::exit(1);
+        }
         return;
     }
     let launch = if raw.iter().any(|a| a == "--assoc-setup") {

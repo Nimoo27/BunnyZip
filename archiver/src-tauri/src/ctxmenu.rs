@@ -333,7 +333,7 @@ pub fn set_enabled(enabled: bool) -> Result<CtxResult, String> {
     remove_legacy_keys();
 
     if is_win11() {
-        // Windows 11：只走新式菜单（稀疏包 + IExplorerCommand 子菜单）
+        // Windows 11：优先走新式菜单（稀疏包 + IExplorerCommand 子菜单）
         for clsid in [CLSID_OPEN, CLSID_COMPRESS] {
             write_key(
                 &clsid_key(clsid),
@@ -342,16 +342,38 @@ pub fn set_enabled(enabled: bool) -> Result<CtxResult, String> {
             )?;
         }
         write_key(MARKER_KEY, Some("1"), &[])?;
-        let (new_menu, note) = match run_ps(&shell_dir.join("install.ps1")) {
-            Ok(()) => (true, "已集成到右键菜单".to_string()),
-            Err(e) => (false, format!("新式菜单注册失败：{}", e)),
-        };
-        return Ok(CtxResult {
-            enabled: new_menu,
-            new_menu,
-            note,
-        });
-    }
+        match run_ps(&shell_dir.join("install.ps1")) {
+            Ok(()) => Ok(CtxResult {
+                enabled: true,
+                new_menu: true,
+                note: "已集成到右键菜单".to_string(),
+            }),
+            Err(e) => {
+                // 新式菜单注册失败（未开启开发者模式 / 包注册被策略拦截 / 非管理员等）：
+                // 清掉半成品，退回当前用户的传统 verb（Win11 位于「显示更多选项」），保证至少可用
+                delete_key(&clsid_root(CLSID_OPEN));
+                delete_key(&clsid_root(CLSID_COMPRESS));
+                delete_key(MARKER_KEY);
+                match write_legacy(&exe, &icon) {
+                    Ok(()) => {
+                        write_key(MARKER_KEY, Some("1"), &[])?;
+                        Ok(CtxResult {
+                            enabled: true,
+                            new_menu: false,
+                            note: format!(
+                                "新式右键菜单注册失败，已改用经典右键菜单（在「显示更多选项」中）。原因：{}",
+                                e
+                            ),
+                        })
+                    }
+                    Err(e2) => Err(format!(
+                        "右键菜单注册失败：{}；经典菜单同样失败：{}",
+                        e, e2
+                    )),
+                }
+            }
+        }
+    } else {
 
     // Windows 10：传统 HKCU verb
     write_legacy(&exe, &icon)?;
@@ -361,4 +383,5 @@ pub fn set_enabled(enabled: bool) -> Result<CtxResult, String> {
         new_menu: false,
         note: "已集成到右键菜单".to_string(),
     })
+    }
 }

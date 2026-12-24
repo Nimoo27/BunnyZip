@@ -4,7 +4,7 @@
 !include "FileFunc.nsh"
 
 !define APP_NAME "BunnyZip"
-!define APP_VERSION "1.3.0"
+!define APP_VERSION "1.3.1"
 !define APP_EXE "BunnyZip.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\BunnyZip"
 !define SRC "..\..\BunnyZip"
@@ -129,6 +129,13 @@ Section "Install"
 
   nsExec::ExecToStack '"$INSTDIR\${APP_EXE}" --register-menu'
   Pop $0
+  Pop $1
+  DetailPrint "右键菜单注册结果（$0）：$1"
+  ${If} $0 != "0"
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONEXCLAMATION|MB_OK "右键菜单集成未完成：$\r$\n$1$\r$\n$\r$\n安装完成后可打开 BunnyZip「设置 → 集成到右键菜单」重试。"
+    ${EndIf}
+  ${EndIf}
   ; 交互安装时文件关联留到完成页由 --assoc-setup 弹窗让用户勾选；静默安装直接全部注册
   ${If} ${Silent}
     nsExec::ExecToStack '"$INSTDIR\${APP_EXE}" --register-assoc'
