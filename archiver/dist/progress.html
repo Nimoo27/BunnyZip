@@ -21,8 +21,11 @@
     --text-2: #a2a8b2;
     --text-3: #6d737d;
     --border: rgba(255,255,255,.075);
+    --sep: rgba(255,255,255,.16);
     --hover: rgba(255,255,255,.055);
     --ring-track: #33363e;
+    --win-border: #3e3f42;
+    --win-shadow: 0 12px 34px rgba(0,0,0,.5), 0 2px 8px rgba(0,0,0,.35);
   }
   [data-theme="light"]{
     --panel: #ffffff;
@@ -31,8 +34,11 @@
     --text-2: #5b626c;
     --text-3: #8b929c;
     --border: rgba(15,23,42,.08);
+    --sep: rgba(15,23,42,.16);
     --hover: rgba(15,23,42,.045);
     --ring-track: #e3e7ee;
+    --win-border: #d5d9e2;
+    --win-shadow: 0 12px 34px rgba(30,41,59,.22), 0 2px 8px rgba(30,41,59,.12);
   }
   *{ box-sizing: border-box; }
   html,body{ width: 100%; height: 100%; background: transparent; touch-action: none; }
@@ -57,27 +63,28 @@
   .prog-card{
     position: relative;
     width: 100%;
-    max-width: 504px;
-    max-height: calc(100vh - 36px);
+    max-width: 392px;
+    max-height: calc(100vh - 28px);
     overflow-y: auto;
     background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 20px;
-    box-shadow: 0 12px 34px rgba(0,0,0,.42);
-    padding: 20px 20px 18px;
+    border: 1px solid var(--win-border);
+    border-radius: 14px;
+    box-shadow: var(--win-shadow);
+    padding: 12px;
     animation: rise .18s ease-out;
   }
   .prog-card::-webkit-scrollbar{ width: 6px; }
   .prog-card::-webkit-scrollbar-thumb{ background: rgba(128,128,128,.35); border-radius: 99px; }
-  .prog-head{ display:flex; align-items:flex-start; gap:11px; margin-bottom:14px; }
+  .prog-head{ display:flex; align-items:flex-start; gap:9px; margin-bottom:10px; }
   .prog-ic{
-    width: 38px; height: 38px; border-radius: 11px;
+    width: 30px; height: 30px; border-radius: 9px;
     background: linear-gradient(140deg, rgba(10,132,255,.22), rgba(76,194,255,.12));
     border: 1px solid rgba(76,194,255,.25);
     display: grid; place-items: center; flex-shrink: 0;
     color: var(--accent-2);
     transition: background .3s, border-color .3s, color .3s;
   }
+  .prog-ic svg{ width: 16px; height: 16px; }
   .prog-card.done .prog-ic{
     background: linear-gradient(140deg, rgba(48,209,88,.24), rgba(110,231,160,.12));
     border-color: rgba(48,209,88,.3);
@@ -88,40 +95,50 @@
     border-color: rgba(255,107,110,.3);
     color: #ff6b6e;
   }
-  .prog-head-txt{ flex:1; min-width:0; padding-top:1px; }
-  .prog-head-txt h2{ margin:0; font-size:15px; font-weight:700; line-height:1.3; }
+  .prog-head-txt{ flex:1; min-width:0; }
+  .prog-head-txt h2{ margin:0; font-size:14px; font-weight:700; line-height:1.3; }
   .prog-head-txt p{
-    margin: 3px 0 0; font-size:12px; color: var(--text-2);
+    margin: 2px 0 0; font-size:11.5px; color: var(--text-2);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .prog-winbtns{ display:flex; align-items:center; gap:2px; flex-shrink:0; }
+  .prog-winbtns{ display:flex; align-items:center; gap:4px; flex-shrink:0; margin:-4px -4px 0 0; }
   .prog-min, .prog-close{
-    width: 28px; height: 28px; border: none; background: transparent;
-    color: var(--text-2); border-radius: 8px; display: grid; place-items: center;
+    width: 34px; height: 34px; border: none; background: transparent;
+    color: var(--text-2); border-radius: 9px; display: grid; place-items: center;
     cursor: pointer; flex-shrink: 0;
+    transition: background .15s ease, color .15s ease;
   }
   .prog-min:hover, .prog-close:hover{ background: var(--hover); color: var(--text); }
-  .prog-pct-row{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:9px; }
+  .prog-close svg{ transition: transform .3s ease; }
+  .prog-close:hover svg{ transform: rotate(180deg); }
+  /* 进度信息：独立色块，与标题、文件列表分层 */
+  .prog-main-box{
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 10px 4px;
+  }
+  .prog-pct-row{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:7px; }
   .prog-pct{
-    font-size: 34px; font-weight:700; line-height:1;
-    letter-spacing: -.5px; font-variant-numeric: tabular-nums;
+    font-size: 26px; font-weight:700; line-height:1;
+    letter-spacing: -.4px; font-variant-numeric: tabular-nums;
   }
-  .prog-pct small{ font-size:16px; font-weight:600; color: var(--text-2); margin-left:3px; }
+  .prog-pct small{ font-size:13px; font-weight:600; color: var(--text-2); margin-left:2px; }
   .prog-speed{
-    font-size: 12.5px; color: var(--text-2);
-    font-variant-numeric: tabular-nums; display:flex; align-items:center; gap:6px;
+    font-size: 11.5px; color: var(--text-2);
+    font-variant-numeric: tabular-nums; display:flex; align-items:center; gap:5px;
   }
-  .prog-speed b{ color: var(--text); font-weight:600; font-size:13.5px; }
+  .prog-speed b{ color: var(--text); font-weight:600; font-size:12.5px; }
   .prog-speed .dot{
-    width: 6px; height: 6px; border-radius: 50%; background: var(--accent-2);
-    box-shadow: 0 0 8px rgba(76,194,255,.8);
+    width: 5px; height: 5px; border-radius: 50%; background: var(--accent-2);
+    box-shadow: 0 0 7px rgba(76,194,255,.8);
     animation: progPulse 1.4s ease-in-out infinite;
   }
   .prog-card.done .prog-speed .dot{ background:#30d158; box-shadow:0 0 8px rgba(48,209,88,.8); animation:none; }
   .prog-card.fail .prog-speed .dot{ background:#ff6b6e; box-shadow:0 0 8px rgba(255,107,110,.8); animation:none; }
   @keyframes progPulse{ 0%,100%{ opacity:1; } 50%{ opacity:.3; } }
   .prog-bar{
-    position: relative; height: 10px; border-radius: 99px;
+    position: relative; height: 7px; border-radius: 99px;
     background: var(--ring-track); overflow: hidden;
   }
   .prog-fill{
@@ -144,21 +161,23 @@
   .prog-card.indet .prog-fill{ width:36%; animation: progIndet 1.25s ease-in-out infinite; }
   .prog-card.indet .prog-fill::after{ display:none; }
   .prog-meta{
-    display:flex; justify-content:space-between; margin-top:8px;
-    font-size:11.5px; color: var(--text-3); font-variant-numeric: tabular-nums;
+    display:flex; justify-content:space-between; margin-top:6px;
+    font-size:11px; color: var(--text-3); font-variant-numeric: tabular-nums;
     gap: 10px; white-space: nowrap;
   }
   .prog-meta span{ overflow:hidden; text-overflow:ellipsis; }
   .prog-chart-wrap{
-    margin-top: 12px; height: 68px; border-radius: 10px;
-    background: var(--panel-2); overflow: hidden;
+    margin-top: 6px; height: 40px; border-radius: 0 0 7px 7px;
+    background: transparent; overflow: hidden;
   }
   .prog-card.fail .prog-chart-wrap{ display:none; }
   #progChart{ width:100%; height:100%; display:block; }
   .prog-files{
-    margin-top: 10px; display: flex; flex-direction: column; gap: 3px;
-    max-height: 148px; overflow-y: auto; overflow-x: hidden;
-    overscroll-behavior: contain; padding-right: 2px;
+    margin-top: 8px; display: flex; flex-direction: column; gap: 2px;
+    max-height: 140px; overflow-y: auto; overflow-x: hidden;
+    overscroll-behavior: contain;
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 4px;
     cursor: default;
   }
   .prog-files::-webkit-scrollbar{ width: 6px; }
@@ -167,15 +186,15 @@
   .prog-files:empty{ display:none; }
   .frow{
     flex-shrink: 0;
-    display:flex; align-items:flex-start; gap:8px;
-    padding: 6px 8px 7px; border-radius: 9px;
-    font-size: 12px; color: var(--text-2);
+    display:flex; align-items:flex-start; gap:7px;
+    padding: 5px 7px 6px; border-radius: 7px;
+    font-size: 11.5px; color: var(--text-2);
     transition: background .2s, color .2s;
   }
   .frow.active{ background: rgba(10,132,255,.11); color: var(--text); }
   .frow.done{ color: var(--text-3); }
   .frow .fstat{
-    width: 16px; height: 16px; margin-top: 1px;
+    width: 13px; height: 13px; margin-top: 1px;
     display:grid; place-items:center; flex-shrink:0; color: var(--text-3);
   }
   .frow.done .fstat{ color:#30d158; }
@@ -183,13 +202,13 @@
   .frow .fstat .spin{ animation: progRot 1.1s linear infinite; }
   @keyframes progRot{ to{ transform: rotate(360deg); } }
   .frow .fmain{ flex:1; min-width:0; }
-  .frow .fline{ display:flex; align-items:baseline; gap:8px; line-height:1.3; }
+  .frow .fline{ display:flex; align-items:baseline; gap:7px; line-height:1.3; }
   .frow .fname{ flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .frow .fsize{ font-size:11px; color:var(--text-3); font-variant-numeric:tabular-nums; flex-shrink:0; }
-  .frow .fpct{ width:38px; text-align:right; font-size:11px; color:var(--text-3); font-variant-numeric:tabular-nums; flex-shrink:0; }
+  .frow .fsize{ font-size:10.5px; color:var(--text-3); font-variant-numeric:tabular-nums; flex-shrink:0; }
+  .frow .fpct{ width:32px; text-align:right; font-size:10.5px; color:var(--text-3); font-variant-numeric:tabular-nums; flex-shrink:0; }
   .frow.active .fpct{ color: var(--accent-2); font-weight:600; }
   .frow.done .fpct{ color: var(--text-3); }
-  .frow .fbar{ height:3px; margin-top:5px; border-radius:99px; background:var(--ring-track); overflow:hidden; position:relative; }
+  .frow .fbar{ height:3px; margin-top:4px; border-radius:99px; background:var(--ring-track); overflow:hidden; position:relative; }
   .frow .fbar i{
     display:block; height:100%; width:100%; border-radius:99px;
     background: linear-gradient(90deg, #0a84ff, #4cc2ff);
@@ -212,28 +231,41 @@
   }
   .prog-error{
     display: none;
-    margin-top: 12px; padding: 10px 12px; border-radius: 10px;
+    margin-top: 8px; padding: 8px 10px; border-radius: 8px;
     background: rgba(255,107,110,.1); border: 1px solid rgba(255,107,110,.22);
-    color: #ff8a85; font-size: 12px; line-height: 1.55;
+    color: #ff8a85; font-size: 11.5px; line-height: 1.55;
     white-space: pre-wrap; word-break: break-word;
     max-height: 110px; overflow-y: auto; user-select: text; cursor: default;
   }
   .prog-card.fail .prog-error.show{ display: block; }
-  .prog-actions{ display:flex; align-items:center; gap:8px; margin-top:16px; }
+  .prog-actions{ display:flex; align-items:center; gap:7px; margin-top:12px; }
   .btn{
-    height: 35px; padding: 0 15px; border-radius: 10px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    height: 30px; padding: 0 13px; border-radius: 8px;
     border: 1px solid var(--border); background: transparent; color: var(--text);
     font-size: 12.5px; cursor: pointer;
-    transition: background .12s;
+    transition: background .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease;
   }
-  .btn:hover{ background: var(--hover); }
+  .btn:hover{ background: var(--hover); border-color: var(--sep); }
+  /* 浅色主题：次要按钮加清晰描边 + 白底 + 微阴影，避免在白面板上“隐身” */
+  [data-theme="light"] .btn:not(.primary){
+    border-color: rgba(15,23,42,.24);
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(15,23,42,.07);
+  }
+  [data-theme="light"] .btn:not(.primary):hover{
+    background: #edf0f5;
+    border-color: rgba(15,23,42,.36);
+  }
   .btn.primary{
     border: none; background: var(--accent); color: #fff; font-weight: 600;
-    box-shadow: 0 4px 14px rgba(10,132,255,.32);
+    box-shadow: 0 3px 10px rgba(10,132,255,.32);
   }
-  .btn.primary:hover{ background: #2a92ff; }
-  .prog-actions .prog-ghost{ border-color: transparent; color: var(--text-2); }
-  .prog-actions .prog-ghost:hover{ color: #ff6b6e; background: rgba(255,107,110,.1); }
+  .btn.primary:hover{ background: #2a92ff; box-shadow: 0 6px 16px rgba(10,132,255,.48); border-color: transparent; }
+  .prog-actions .btn svg{ transition: transform .16s ease; }
+  .prog-actions .btn:hover svg{ transform: scale(1.15); }
+  .prog-actions .prog-ghost{ color: var(--text); }
+  .prog-actions .prog-ghost:hover{ color: var(--text); background: var(--hover); border-color: var(--sep); }
   .prog-actions .prog-main{ margin-left: auto; display: none; }
   .prog-actions .prog-main:not(.hidden){ display: flex; align-items: center; }
   .prog-actions .prog-main.ok{ background: #30d158; box-shadow: 0 6px 16px rgba(48,209,88,.32); }
@@ -263,20 +295,22 @@
         </button>
       </div>
     </div>
-    <div class="prog-pct-row">
-      <div class="prog-pct"><span id="progPct">0</span><small>%</small></div>
-      <div class="prog-speed"><span class="dot"></span><span><b id="progSpeed">0.0</b> MB/s</span></div>
+    <div class="prog-main-box">
+      <div class="prog-pct-row">
+        <div class="prog-pct"><span id="progPct">0</span><small>%</small></div>
+        <div class="prog-speed"><span class="dot"></span><span><b id="progSpeed">0.0</b> MB/s</span></div>
+      </div>
+      <div class="prog-bar"><div class="prog-fill" id="progFill"></div></div>
+      <div class="prog-meta">
+        <span id="progBytes">0 B / 0 B</span>
+        <span id="progEta">剩余 --:--</span>
+      </div>
+      <div class="prog-chart-wrap"><canvas id="progChart"></canvas></div>
     </div>
-    <div class="prog-bar"><div class="prog-fill" id="progFill"></div></div>
-    <div class="prog-meta">
-      <span id="progBytes">0 B / 0 B</span>
-      <span id="progEta">剩余 --:--</span>
-    </div>
-    <div class="prog-chart-wrap"><canvas id="progChart"></canvas></div>
     <div class="prog-files" id="progFiles"></div>
     <div class="prog-error" id="progError"></div>
     <div class="prog-actions">
-      <button class="btn prog-ghost" id="progCancel">取消</button>
+      <button class="btn prog-ghost" id="progCancel"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg><span id="progCancelLabel">取消</span></button>
       <button class="btn" id="progBg">关闭</button>
       <button class="btn primary prog-main" id="progMain">打开文件夹</button>
     </div>
@@ -311,6 +345,7 @@
     files: document.getElementById('progFiles'),
     error: document.getElementById('progError'),
     cancel: document.getElementById('progCancel'),
+    cancelLabel: document.getElementById('progCancelLabel'),
     bg: document.getElementById('progBg'),
     main: document.getElementById('progMain'),
     close: document.getElementById('progClose'),
@@ -563,7 +598,7 @@
     el.eta.textContent = '剩余 --:--';
     el.cancel.classList.toggle('hidden', !st.canCancel);
     el.cancel.disabled = false;
-    el.cancel.textContent = '取消';
+    el.cancelLabel.textContent = '取消';
     el.bg.classList.remove('hidden');
     el.bg.disabled = false;
     el.bg.textContent = '关闭';
@@ -711,7 +746,7 @@
     if (st.active){
       st.cancelling = true;
       el.cancel.disabled = true;
-      el.cancel.textContent = '正在取消…';
+      el.cancelLabel.textContent = '正在取消…';
       if (invoke){
         try { await invoke(st.channel === 'compress' ? 'cancel_compress' : 'cancel_extract'); } catch (e) {}
       }
@@ -725,7 +760,7 @@
     if (!st.active || st.cancelling || !st.canCancel) return;
     st.cancelling = true;
     el.cancel.disabled = true;
-    el.cancel.textContent = '正在取消…';
+    el.cancelLabel.textContent = '正在取消…';
     el.title.textContent = '正在取消';
     if (invoke){
       invoke(st.channel === 'compress' ? 'cancel_compress' : 'cancel_extract').catch(() => {});

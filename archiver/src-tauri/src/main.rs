@@ -1952,6 +1952,48 @@ async fn check_update() -> Result<update::UpdateCheck, String> {
 }
 
 #[tauri::command]
+async fn download_update(
+    app: AppHandle,
+    url: String,
+    name: String,
+    sha256: Option<String>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut last = std::time::Instant::now()
+            .checked_sub(std::time::Duration::from_secs(1))
+            .unwrap_or_else(std::time::Instant::now);
+        let mut cb = move |done: u64, total: u64| {
+            let now = std::time::Instant::now();
+            if done == 0
+                || done >= total
+                || now.duration_since(last) >= std::time::Duration::from_millis(80)
+            {
+                last = now;
+                let _ = app.emit(
+                    "update-progress",
+                    update::UpdateProgress { done, total },
+                );
+            }
+        };
+        update::download(&url, &name, sha256.as_deref().unwrap_or(""), &mut cb)
+    })
+    .await
+    .map_err(|e| format!("更新下载线程异常：{}", e))?
+}
+
+#[tauri::command]
+fn install_update(app: AppHandle, path: String) -> Result<(), String> {
+    update::install(&path)?;
+    // 安装程序会静默覆盖安装并自动启动新版；当前进程稍后退出，避免与新版本抢占文件
+    let h = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        h.exit(0);
+    });
+    Ok(())
+}
+
+#[tauri::command]
 fn open_external(url: String) -> Result<(), String> {
     let u = url.trim();
     if !(u.starts_with("http://") || u.starts_with("https://")) {
@@ -2131,6 +2173,8 @@ fn main() {
             repair_archive,
             scan_archive,
             check_update,
+            download_update,
+            install_update,
             open_external
         ])
         .run(tauri::generate_context!())

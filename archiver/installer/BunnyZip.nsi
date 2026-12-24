@@ -2,9 +2,11 @@
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!include "StrFunc.nsh"
+${Using:StrFunc} StrStr
 
 !define APP_NAME "BunnyZip"
-!define APP_VERSION "1.3.4"
+!define APP_VERSION "1.3.5"
 !define APP_EXE "BunnyZip.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\BunnyZip"
 !define SRC "..\..\BunnyZip"
@@ -148,6 +150,14 @@ Section "Install"
     ${Else}
       WriteRegDWORD HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" "AllowDevelopmentWithoutDevLicense" $R1
     ${EndIf}
+  ${EndIf}
+
+  ; 自动更新：BunnyZip 以 /S /AUTOUPDATE=1 启动安装程序，静默安装完成后以普通用户权限重新启动新版
+  ${GetParameters} $R6
+  ${StrStr} $R7 $R6 "/AUTOUPDATE=1"
+  ${If} $R7 != ""
+    DetailPrint "自动更新完成，正在重新启动 ${APP_NAME}…"
+    Exec 'explorer.exe "$INSTDIR\${APP_EXE}"'
   ${EndIf}
 SectionEnd
 

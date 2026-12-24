@@ -1,18 +1,38 @@
-//! 检查更新：可选地通过 WinHTTP 读取更新清单并比较版本。
-//! 更新源地址来自环境变量 `BUNNYZIP_UPDATE_URL`，或 `%APPDATA%\com.rin75.bunnyzip\update_url.txt` 第一行。
-//! 清单格式：`{ "version": "1.3.0", "url": "https://...", "notes": "更新说明" }`
-//! 未配置更新源时只做本地版本检查。
+//! 自动更新：从 GitHub Releases 检查新版本、下载安装包并静默安装。
+//!
+//! 默认更新源：`https://api.github.com/repos/Nimoo27/BunnyZip/releases/latest`
+//! （取 `tag_name` 作为版本号，`body` 作为更新说明，资产中名为 `BunnyZip-Setup*.exe` 的安装包用于自动更新）。
+//! 可用环境变量 `BUNNYZIP_UPDATE_URL` 或 `%APPDATA%\com.rin75.bunnyzip\update_url.txt` 第一行覆盖为自建清单，
+//! 清单格式：`{ "version": "1.3.0", "url": "https://...", "notes": "说明", "asset_url": "安装包直链",
+//! "asset_name": "BunnyZip-Setup-1.3.0.exe", "asset_size": 123, "sha256": "..." }`，除 version 外均可省略。
 
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 
-#[derive(Serialize)]
+pub const API_LATEST: &str = "https://api.github.com/repos/Nimoo27/BunnyZip/releases/latest";
+pub const RELEASES_PAGE: &str = "https://github.com/Nimoo27/BunnyZip/releases";
+
+#[derive(Serialize, Clone, Debug)]
 pub struct UpdateCheck {
     pub current: String,
     pub latest: String,
     pub has_update: bool,
+    /// 是否成功读取到了更新源（GitHub 仓库还没有 Release 时为 false）
     pub configured: bool,
+    pub source: String,
     pub url: String,
     pub notes: String,
+    pub asset_url: String,
+    pub asset_name: String,
+    pub asset_size: u64,
+    pub sha256: String,
+    pub published_at: String,
+}
+
+#[derive(Serialize, Clone)]
+pub struct UpdateProgress {
+    pub done: u64,
+    pub total: u64,
 }
 
 #[derive(Deserialize)]
@@ -23,6 +43,40 @@ struct Manifest {
     url: String,
     #[serde(default)]
     notes: String,
+    #[serde(default)]
+    asset_url: String,
+    #[serde(default)]
+    asset_name: String,
+    #[serde(default)]
+    asset_size: u64,
+    #[serde(default)]
+    sha256: String,
+}
+
+#[derive(Deserialize)]
+struct GhAsset {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    size: u64,
+    #[serde(default)]
+    browser_download_url: String,
+    #[serde(default)]
+    digest: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct GhRelease {
+    #[serde(default)]
+    tag_name: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    html_url: String,
+    #[serde(default)]
+    published_at: String,
+    #[serde(default)]
+    assets: Vec<GhAsset>,
 }
 
 fn config_dir() -> Option<std::path::PathBuf> {
@@ -73,9 +127,28 @@ pub fn version_is_newer(latest: &str, current: &str) -> bool {
     false
 }
 
+fn is_installer_name(name: &str) -> bool {
+    let n = name.trim().to_ascii_lowercase();
+    n.starts_with("bunnyzip-setup")
+        && n.ends_with(".exe")
+        && !n.contains('/')
+        && !n.contains('\\')
+        && !n.contains("..")
+}
+
+pub fn updates_dir() -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("com.rin75.bunnyzip").join("updates")
+}
+
 #[cfg(windows)]
 mod http {
     use std::ffi::c_void;
+    use std::fs::File;
+    use std::io::{BufWriter, Write};
+    use std::path::Path;
     use std::ptr;
 
     #[link(name = "winhttp")]
@@ -137,7 +210,21 @@ mod http {
             send_timeout: i32,
             receive_timeout: i32,
         ) -> i32;
+        fn WinHttpSetOption(
+            h_internet: *mut c_void,
+            dw_option: u32,
+            lp_buffer: *mut c_void,
+            dw_buffer_length: u32,
+        ) -> i32;
         fn WinHttpCloseHandle(h_internet: *mut c_void) -> i32;
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetLastError() -> u32;
+    }
+    fn last_err() -> u32 {
+        unsafe { GetLastError() }
     }
 
     struct Handle(*mut c_void);
@@ -153,6 +240,197 @@ mod http {
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn normalize_proxy(v: &str) -> String {
+        let mut s = v.trim().to_string();
+        let lower = s.to_ascii_lowercase();
+        for p in [
+            "http://",
+            "https://",
+            "socks5h://",
+            "socks5://",
+            "socks4://",
+            "socks://",
+        ] {
+            if lower.starts_with(p) {
+                s = s[p.len()..].to_string();
+                break;
+            }
+        }
+        if let Some(i) = s.find('/') {
+            s.truncate(i);
+        }
+        if let Some(i) = s.rfind('@') {
+            s = s[i + 1..].to_string();
+        }
+        s
+    }
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegOpenKeyExW(
+            hkey: usize,
+            subkey: *const u16,
+            options: u32,
+            sam: u32,
+            result: *mut usize,
+        ) -> i32;
+        fn RegQueryValueExW(
+            hkey: usize,
+            value_name: *const u16,
+            reserved: *mut u32,
+            typ: *mut u32,
+            data: *mut u8,
+            size: *mut u32,
+        ) -> i32;
+        fn RegCloseKey(hkey: usize) -> i32;
+    }
+
+    fn reg_read_dword(key: usize, name: &str) -> Option<u32> {
+        let n = wide(name);
+        let mut typ: u32 = 0;
+        let mut val: u32 = 0;
+        let mut size: u32 = 4;
+        let rc = unsafe {
+            RegQueryValueExW(
+                key,
+                n.as_ptr(),
+                ptr::null_mut(),
+                &mut typ,
+                &mut val as *mut u32 as *mut u8,
+                &mut size,
+            )
+        };
+        if rc == 0 {
+            Some(val)
+        } else {
+            None
+        }
+    }
+
+    fn reg_read_str(key: usize, name: &str) -> Option<String> {
+        let n = wide(name);
+        let mut typ: u32 = 0;
+        let mut size: u32 = 0;
+        let rc = unsafe {
+            RegQueryValueExW(key, n.as_ptr(), ptr::null_mut(), &mut typ, ptr::null_mut(), &mut size)
+        };
+        if rc != 0 || size == 0 || size > 8192 {
+            return None;
+        }
+        let mut buf = vec![0u8; size as usize + 2];
+        let mut size2 = size;
+        let rc = unsafe {
+            RegQueryValueExW(key, n.as_ptr(), ptr::null_mut(), &mut typ, buf.as_mut_ptr(), &mut size2)
+        };
+        if rc != 0 {
+            return None;
+        }
+        let wide_buf: Vec<u16> = buf
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        let len = wide_buf.iter().position(|&c| c == 0).unwrap_or(wide_buf.len());
+        String::from_utf16(&wide_buf[..len]).ok()
+    }
+
+    /// 读取 Windows「Internet 选项」里的系统代理（Clash / v2ray 等开启“系统代理”时写的就是这里）
+    fn system_proxy() -> Option<(String, String)> {
+        let sub = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings");
+        let mut key: usize = 0;
+        let rc = unsafe { RegOpenKeyExW(0x8000_0001, sub.as_ptr(), 0, 0x0001, &mut key) };
+        if rc != 0 {
+            return None;
+        }
+        let enabled = reg_read_dword(key, "ProxyEnable").unwrap_or(0);
+        let server = reg_read_str(key, "ProxyServer");
+        let ov = reg_read_str(key, "ProxyOverride").unwrap_or_default();
+        unsafe { RegCloseKey(key) };
+        if enabled == 0 {
+            return None;
+        }
+        let server = server?;
+        let s = server.trim();
+        if s.is_empty() {
+            return None;
+        }
+        let pick = if s.contains('=') {
+            let mut https_one: Option<String> = None;
+            let mut http_one: Option<String> = None;
+            for part in s.split(';') {
+                if let Some((k, v)) = part.split_once('=') {
+                    let k = k.trim().to_ascii_lowercase();
+                    let v = v.trim().to_string();
+                    if k == "https" {
+                        https_one = Some(v.clone());
+                    }
+                    if k == "http" {
+                        http_one = Some(v);
+                    }
+                }
+            }
+            https_one.or(http_one)?
+        } else {
+            s.to_string()
+        };
+        Some((normalize_proxy(&pick), ov))
+    }
+
+    /// 返回 (WinHttpOpen 的访问类型, 代理宽字符串, 绕过列表宽字符串)
+    /// 代理优先级：环境变量 HTTPS_PROXY/HTTP_PROXY/ALL_PROXY -> Windows 系统代理 -> 直连
+    fn proxy_config() -> (u32, Option<Vec<u16>>, Option<Vec<u16>>) {
+        const ACCESS_NO_PROXY: u32 = 1;
+        const ACCESS_NAMED_PROXY: u32 = 3;
+        fn push_bypass(list: &mut Vec<String>, item: &str) {
+            // WinHTTP 的绕过列表不接受 IPv6 字面量与带端口的项，整条列表会因此报 87（参数错误）
+            let it = item.trim();
+            if it.is_empty() || it.contains(':') {
+                return;
+            }
+            if !it
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '*' | '-' | '_' | '<' | '>'))
+            {
+                return;
+            }
+            if !list.iter().any(|x| x == it) {
+                list.push(it.to_string());
+            }
+        }
+        let mut bypass: Vec<String> = Vec::new();
+        if let Ok(np) = std::env::var("NO_PROXY").or_else(|_| std::env::var("no_proxy")) {
+            for p in np.split(|c| c == ',' || c == ';') {
+                push_bypass(&mut bypass, p);
+            }
+        }
+        let env_p = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"]
+            .iter()
+            .find_map(|k| std::env::var(k).ok())
+            .map(|v| normalize_proxy(&v))
+            .filter(|v| !v.is_empty());
+        let picked = if let Some(p) = env_p {
+            Some((p, bypass))
+        } else if let Some((p, ov)) = system_proxy() {
+            for item in ov.split(|c| c == ';' || c == ',') {
+                push_bypass(&mut bypass, item);
+            }
+            Some((p, bypass))
+        } else {
+            None
+        };
+        match picked {
+            Some((p, b)) => {
+                let pw = wide(&p);
+                let bw = if b.is_empty() {
+                    None
+                } else {
+                    Some(wide(&b.join(";")))
+                };
+                (ACCESS_NAMED_PROXY, Some(pw), bw)
+            }
+            None => (ACCESS_NO_PROXY, None, None),
+        }
     }
 
     fn split_url(url: &str) -> Result<(bool, String, u16, String), String> {
@@ -182,15 +460,28 @@ mod http {
         Ok((https, host, port, path.to_string()))
     }
 
-    pub fn get_text(url: &str) -> Result<String, String> {
+    pub(super) struct Response {
+        request: Handle,
+        _connect: Handle,
+        _session: Handle,
+    }
+
+    fn open(url: &str, headers: &str, follow: bool) -> Result<Response, String> {
         let (https, host, port, path) = split_url(url)?;
         unsafe {
             let agent = wide("BunnyZip");
-            let session = Handle(WinHttpOpen(agent.as_ptr(), 0, ptr::null(), ptr::null(), 0));
+            let (access, proxy_w, bypass_w) = proxy_config();
+            let proxy_ptr = proxy_w.as_ref().map_or(ptr::null(), |v| v.as_ptr());
+            let bypass_ptr = bypass_w.as_ref().map_or(ptr::null(), |v| v.as_ptr());
+            let session = Handle(WinHttpOpen(agent.as_ptr(), access, proxy_ptr, bypass_ptr, 0));
             if session.0.is_null() {
-                return Err("无法初始化网络会话".into());
+                return Err(format!(
+                    "无法初始化网络会话（错误 {}，代理 {}）",
+                    last_err(),
+                    if access == 3 { "已启用" } else { "直连" }
+                ));
             }
-            let _ = WinHttpSetTimeouts(session.0, 6000, 6000, 8000, 10000);
+            let _ = WinHttpSetTimeouts(session.0, 8000, 8000, 10000, 30000);
             let host_w = wide(&host);
             let connect = Handle(WinHttpConnect(session.0, host_w.as_ptr(), port, 0));
             if connect.0.is_null() {
@@ -198,7 +489,7 @@ mod http {
             }
             let verb = wide("GET");
             let path_w = wide(&path);
-            let flags = if https { 0x0080_0000u32 } else { 0 };
+            let flags: u32 = if https { 0x0080_0000 } else { 0 };
             let request = Handle(WinHttpOpenRequest(
                 connect.0,
                 verb.as_ptr(),
@@ -211,85 +502,457 @@ mod http {
             if request.0.is_null() {
                 return Err("无法创建更新请求".into());
             }
-            if WinHttpSendRequest(request.0, ptr::null(), 0, ptr::null_mut(), 0, 0, 0) == 0 {
+            if follow {
+                // WINHTTP_OPTION_REDIRECT_POLICY = 88, WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS = 2
+                // GitHub 的资产下载地址会 302 跳转到 objects.githubusercontent.com
+                let policy: u32 = 2;
+                let _ = WinHttpSetOption(
+                    request.0,
+                    88,
+                    &policy as *const u32 as *mut c_void,
+                    4,
+                );
+            }
+            let hw = wide(headers);
+            let (hp, hl) = if headers.is_empty() {
+                (ptr::null(), 0u32)
+            } else {
+                (hw.as_ptr(), (hw.len() - 1) as u32)
+            };
+            if WinHttpSendRequest(request.0, hp, hl, ptr::null_mut(), 0, 0, 0) == 0 {
                 return Err("发送请求失败".into());
             }
             if WinHttpReceiveResponse(request.0, ptr::null_mut()) == 0 {
                 return Err("读取更新服务器响应失败".into());
             }
-            let mut status: u32 = 0;
-            let mut len: u32 = std::mem::size_of::<u32>() as u32;
-            let ok = WinHttpQueryHeaders(
-                request.0,
-                0x2000_0013, // WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER
-                ptr::null(),
-                &mut status as *mut u32 as *mut c_void,
-                &mut len,
-                ptr::null_mut(),
-            );
-            if ok == 0 || status != 200 {
-                return Err(format!("更新服务器返回状态 {}", status));
-            }
-            let mut body: Vec<u8> = Vec::new();
-            loop {
-                let mut avail: u32 = 0;
-                if WinHttpQueryDataAvailable(request.0, &mut avail) == 0 {
-                    break;
-                }
-                if avail == 0 {
-                    break;
-                }
-                let want = avail.min(64 * 1024);
-                let mut buf = vec![0u8; want as usize];
-                let mut read: u32 = 0;
-                if WinHttpReadData(request.0, buf.as_mut_ptr() as *mut c_void, want, &mut read) == 0
-                    || read == 0
-                {
-                    break;
-                }
-                body.extend_from_slice(&buf[..read as usize]);
-                if body.len() > 512 * 1024 {
-                    return Err("更新清单过大".into());
-                }
-            }
-            String::from_utf8(body).map_err(|_| "更新清单不是有效的 UTF-8 文本".to_string())
+            Ok(Response {
+                request,
+                _connect: connect,
+                _session: session,
+            })
         }
     }
 
-    #[cfg(not(windows))]
-    pub fn get_text(_url: &str) -> Result<String, String> {
-        Err("当前平台不支持在线检查更新".into())
+    impl Response {
+        pub fn status(&self) -> u32 {
+            let mut status: u32 = 0;
+            let mut len: u32 = std::mem::size_of::<u32>() as u32;
+            let ok = unsafe {
+                WinHttpQueryHeaders(
+                    self.request.0,
+                    0x2000_0013, // WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER
+                    ptr::null(),
+                    &mut status as *mut u32 as *mut c_void,
+                    &mut len,
+                    ptr::null_mut(),
+                )
+            };
+            if ok == 0 {
+                0
+            } else {
+                status
+            }
+        }
+
+        pub fn content_length(&self) -> u64 {
+            let mut len: u32 = 0;
+            let mut sz: u32 = std::mem::size_of::<u32>() as u32;
+            let ok = unsafe {
+                WinHttpQueryHeaders(
+                    self.request.0,
+                    0x2000_0005, // WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER
+                    ptr::null(),
+                    &mut len as *mut u32 as *mut c_void,
+                    &mut sz,
+                    ptr::null_mut(),
+                )
+            };
+            if ok == 0 {
+                0
+            } else {
+                len as u64
+            }
+        }
+
+        pub fn read_chunk(&self, buf: &mut [u8]) -> Result<usize, String> {
+            unsafe {
+                let mut avail: u32 = 0;
+                if WinHttpQueryDataAvailable(self.request.0, &mut avail) == 0 {
+                    return Err("读取响应失败".into());
+                }
+                if avail == 0 {
+                    return Ok(0);
+                }
+                let want = avail.min(buf.len() as u32);
+                let mut read: u32 = 0;
+                if WinHttpReadData(
+                    self.request.0,
+                    buf.as_mut_ptr() as *mut c_void,
+                    want,
+                    &mut read,
+                ) == 0
+                {
+                    return Err("读取响应数据失败".into());
+                }
+                Ok(read as usize)
+            }
+        }
+    }
+
+    pub fn get_text(url: &str, headers: &str) -> Result<(u32, String), String> {
+        let resp = open(url, headers, true)?;
+        let status = resp.status();
+        if status != 200 {
+            return Ok((status, String::new()));
+        }
+        let mut body: Vec<u8> = Vec::new();
+        let mut buf = [0u8; 32 * 1024];
+        loop {
+            let n = resp.read_chunk(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            body.extend_from_slice(&buf[..n]);
+            if body.len() > 1024 * 1024 {
+                return Err("更新信息过大".into());
+            }
+        }
+        String::from_utf8(body)
+            .map(|s| (status, s))
+            .map_err(|_| "更新信息不是有效的 UTF-8 文本".to_string())
+    }
+
+    pub fn download(
+        url: &str,
+        dest: &Path,
+        on_progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<u64, String> {
+        let resp = open(url, "User-Agent: BunnyZip\r\nAccept: */*\r\n", true)?;
+        let status = resp.status();
+        if status != 200 {
+            return Err(format!("下载服务器返回状态 {}", status));
+        }
+        let total = resp.content_length();
+        let file = File::create(dest).map_err(|e| format!("无法创建更新文件：{}", e))?;
+        let mut w = BufWriter::with_capacity(256 * 1024, file);
+        let mut buf = vec![0u8; 128 * 1024];
+        let mut done: u64 = 0;
+        on_progress(0, total);
+        loop {
+            let n = resp.read_chunk(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            w.write_all(&buf[..n])
+                .map_err(|e| format!("写入更新文件失败：{}", e))?;
+            done += n as u64;
+            on_progress(done, total);
+        }
+        w.flush().map_err(|e| format!("写入更新文件失败：{}", e))?;
+        drop(w);
+        Ok(done)
     }
 }
 
+#[cfg(not(windows))]
+mod http {
+    use std::path::Path;
+
+    pub fn get_text(_url: &str, _headers: &str) -> Result<(u32, String), String> {
+        Err("当前平台不支持在线检查更新".into())
+    }
+
+    pub fn download(
+        _url: &str,
+        _dest: &Path,
+        _on_progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<u64, String> {
+        Err("当前平台不支持在线更新".into())
+    }
+}
+
+/// 查询 GitHub 最新发布（或自定义清单），与当前版本比较。
 pub fn check() -> Result<UpdateCheck, String> {
     let current = env!("CARGO_PKG_VERSION").to_string();
-    let Some(url) = feed_url() else {
+
+    // 1) 自定义更新源（自建清单，调试/镜像用）
+    if let Some(url) = feed_url() {
+        let (status, text) = http::get_text(&url, "User-Agent: BunnyZip\r\n")
+            .map_err(|e| format!("无法连接更新源：{}", e))?;
+        if status != 200 {
+            return Err(format!("更新服务器返回状态 {}", status));
+        }
+        let manifest: Manifest = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+            .map_err(|e| format!("更新清单格式错误：{}", e))?;
+        let latest = manifest
+            .version
+            .trim()
+            .trim_start_matches(['v', 'V'])
+            .to_string();
+        if latest.is_empty() {
+            return Err("更新清单缺少版本号".into());
+        }
+        let has_update = version_is_newer(&latest, &current);
+        return Ok(UpdateCheck {
+            current,
+            latest,
+            has_update,
+            configured: true,
+            source: "manifest".into(),
+            url: manifest.url,
+            notes: manifest.notes,
+            asset_url: manifest.asset_url,
+            asset_name: manifest.asset_name,
+            asset_size: manifest.asset_size,
+            sha256: manifest.sha256,
+            published_at: String::new(),
+        });
+    }
+
+    // 2) 默认：GitHub Releases 最新发布
+    let headers = "User-Agent: BunnyZip\r\nAccept: application/vnd.github+json\r\n";
+    let (status, text) =
+        http::get_text(API_LATEST, headers).map_err(|e| format!("无法连接 GitHub：{}", e))?;
+    if status == 404 {
+        // 仓库还没有任何 Release
         return Ok(UpdateCheck {
             current: current.clone(),
             latest: current,
             has_update: false,
             configured: false,
-            url: String::new(),
+            source: "github".into(),
+            url: RELEASES_PAGE.into(),
             notes: String::new(),
+            asset_url: String::new(),
+            asset_name: String::new(),
+            asset_size: 0,
+            sha256: String::new(),
+            published_at: String::new(),
         });
-    };
-    let text = http::get_text(&url).map_err(|e| format!("无法连接更新源：{}", e))?;
-    let manifest: Manifest =
-        serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("更新清单格式错误：{}", e))?;
-    let latest = manifest.version.trim().to_string();
-    if latest.is_empty() {
-        return Err("更新清单缺少版本号".into());
     }
-    let has_update = version_is_newer(&latest, &current);
+    if status == 403 || status == 429 {
+        return Err("GitHub API 请求过于频繁，请稍后再试".into());
+    }
+    if status != 200 {
+        return Err(format!("GitHub 返回状态 {}", status));
+    }
+    let rel: GhRelease =
+        serde_json::from_str(&text).map_err(|e| format!("GitHub 发布信息解析失败：{}", e))?;
+    let tag = rel.tag_name.trim().to_string();
+    let latest = tag.trim_start_matches(['v', 'V']).to_string();
+    if latest.is_empty() {
+        return Err("GitHub 发布信息缺少版本号".into());
+    }
+    let asset = rel.assets.iter().find(|a| is_installer_name(&a.name));
+    let sha256 = asset
+        .and_then(|a| a.digest.clone())
+        .map(|d| {
+            d.trim()
+                .trim_start_matches("sha256:")
+                .to_ascii_lowercase()
+        })
+        .unwrap_or_default();
     Ok(UpdateCheck {
+        has_update: version_is_newer(&tag, &current),
         current,
         latest,
-        has_update,
         configured: true,
-        url: manifest.url,
-        notes: manifest.notes,
+        source: "github".into(),
+        url: if rel.html_url.is_empty() {
+            RELEASES_PAGE.into()
+        } else {
+            rel.html_url
+        },
+        notes: rel.body.trim().to_string(),
+        asset_url: asset.map(|a| a.browser_download_url.clone()).unwrap_or_default(),
+        asset_name: asset.map(|a| a.name.clone()).unwrap_or_default(),
+        asset_size: asset.map(|a| a.size).unwrap_or(0),
+        sha256,
+        published_at: rel.published_at,
     })
+}
+
+/// 下载更新安装包到 `%LOCALAPPDATA%\com.rin75.bunnyzip\updates\`，返回安装包路径。
+pub fn download(
+    url: &str,
+    name: &str,
+    sha256: &str,
+    on_progress: &mut dyn FnMut(u64, u64),
+) -> Result<String, String> {
+    let url = url.trim();
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("更新包地址无效".into());
+    }
+    let name = name.trim();
+    if !is_installer_name(name) {
+        return Err("更新包名称无效".into());
+    }
+    let dir = updates_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建更新目录：{}", e))?;
+    let dest = dir.join(name);
+    let _ = std::fs::remove_file(&dest);
+    let done = http::download(url, &dest, on_progress)?;
+    if done == 0 {
+        let _ = std::fs::remove_file(&dest);
+        return Err("下载的更新包为空".into());
+    }
+    if !sha256.trim().is_empty() {
+        let want = sha256
+            .trim()
+            .trim_start_matches("sha256:")
+            .to_ascii_lowercase();
+        let got = sha256_file(&dest)?;
+        if got != want {
+            let _ = std::fs::remove_file(&dest);
+            return Err("更新包校验失败（SHA-256 不匹配），已删除下载的文件".into());
+        }
+    }
+    Ok(dest.to_string_lossy().to_string())
+}
+
+/// 以管理员权限静默运行安装包（`/S /AUTOUPDATE=1`），安装完成后由安装脚本自动启动新版。
+#[cfg(windows)]
+pub fn install(path: &str) -> Result<(), String> {
+    #[link(name = "shell32")]
+    extern "system" {
+        fn ShellExecuteW(
+            hwnd: usize,
+            op: *const u16,
+            file: *const u16,
+            params: *const u16,
+            dir: *const u16,
+            show: i32,
+        ) -> usize;
+    }
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    let p = PathBuf::from(path.trim());
+    if !p.is_file() {
+        return Err("更新包不存在，请重新下载".into());
+    }
+    let name = p
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_string();
+    if !is_installer_name(&name) {
+        return Err("更新包名称无效".into());
+    }
+    let dir = std::fs::canonicalize(updates_dir()).map_err(|e| format!("更新目录无效：{}", e))?;
+    let canon = std::fs::canonicalize(&p).map_err(|e| format!("更新包无效：{}", e))?;
+    if canon.parent() != Some(dir.as_path()) {
+        return Err("更新包不在更新目录中".into());
+    }
+    let verb = wide("runas");
+    let file = wide(&canon.to_string_lossy());
+    let params = wide("/S /AUTOUPDATE=1");
+    let r = unsafe {
+        ShellExecuteW(
+            0,
+            verb.as_ptr(),
+            file.as_ptr(),
+            params.as_ptr(),
+            std::ptr::null(),
+            0,
+        )
+    };
+    if r > 32 {
+        return Ok(());
+    }
+    Err(format!(
+        "无法启动安装程序（错误 {}），可能取消了管理员授权",
+        r
+    ))
+}
+
+#[cfg(not(windows))]
+pub fn install(_path: &str) -> Result<(), String> {
+    Err("当前平台不支持自动安装更新".into())
+}
+
+/// 计算字符串/字节的 SHA-256（十六进制小写）。
+pub fn sha256_hex(data: &[u8]) -> String {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut msg = Vec::with_capacity(data.len() + 72);
+    msg.extend_from_slice(data);
+    msg.push(0x80);
+    while (msg.len() % 64) != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+    for chunk in msg.chunks_exact(64) {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([
+                chunk[i * 4],
+                chunk[i * 4 + 1],
+                chunk[i * 4 + 2],
+                chunk[i * 4 + 3],
+            ]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+        let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh) =
+            (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t1);
+            d = c;
+            c = b;
+            b = a;
+            a = t1.wrapping_add(t2);
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+        h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g);
+        h[7] = h[7].wrapping_add(hh);
+    }
+    h.iter().map(|x| format!("{:08x}", x)).collect()
+}
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let data = std::fs::read(path).map_err(|e| format!("读取更新包失败：{}", e))?;
+    Ok(sha256_hex(&data))
 }
 
 #[cfg(test)]
@@ -304,5 +967,151 @@ mod tests {
         assert!(!version_is_newer("1.2.0", "1.2.0"));
         assert!(!version_is_newer("1.1.9", "1.2.0"));
         assert!(!version_is_newer("bad", "1.2.0"));
+    }
+
+    #[test]
+    fn installer_names() {
+        assert!(is_installer_name("BunnyZip-Setup-1.4.0.exe"));
+        assert!(is_installer_name("bunnyzip-setup.exe"));
+        assert!(!is_installer_name("BunnyZip.exe"));
+        assert!(!is_installer_name("BunnyZip-Setup-1.4.0.zip"));
+        assert!(!is_installer_name("../BunnyZip-Setup.exe"));
+        assert!(!is_installer_name("sub/BunnyZip-Setup.exe"));
+    }
+
+    #[test]
+    #[ignore]
+    fn live_github_check() {
+        let r = check().unwrap();
+        println!("github check => {}", serde_json::to_string(&r).unwrap());
+        assert_eq!(r.current, env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    #[ignore]
+    fn live_download_redirect_and_hash() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+
+        eprintln!(
+            "proxy env: HTTPS_PROXY={:?} HTTP_PROXY={:?} NO_PROXY={:?}",
+            std::env::var("HTTPS_PROXY"),
+            std::env::var("HTTP_PROXY"),
+            std::env::var("NO_PROXY")
+        );
+        let payload: Vec<u8> = b"hello-bunnyzip-update-payload-0123456789".repeat(4096);
+        let want = sha256_hex(&payload);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let body = payload.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop2 = stop.clone();
+        let srv = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            let mut served = 0usize;
+            while !stop2.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
+                match listener.accept() {
+                    Ok((mut sock, _)) => {
+                        let _ = sock.set_nonblocking(false);
+                        let _ = sock.set_read_timeout(Some(std::time::Duration::from_secs(3)));
+                        let mut req = [0u8; 4096];
+                        let n = sock.read(&mut req).unwrap_or(0);
+                        let line = String::from_utf8_lossy(&req[..n])
+                            .lines()
+                            .next()
+                            .unwrap_or("")
+                            .to_string();
+                        served += 1;
+                        eprintln!("[srv] #{} {}", served, line);
+                        if line.contains("/BunnyZip-Setup-9.9.9.exe") {
+                            let _ = sock.write_all(
+                                b"HTTP/1.1 302 Found\r\nLocation: /real.exe\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                            );
+                        } else {
+                            let head = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                                body.len()
+                            );
+                            let _ = sock.write_all(head.as_bytes());
+                            let _ = sock.write_all(&body);
+                        }
+                        let _ = sock.flush();
+                        let _ = sock.shutdown(std::net::Shutdown::Both);
+                    }
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                    Err(_) => break,
+                }
+                if served >= 6 {
+                    break;
+                }
+            }
+            eprintln!("[srv] exit after {} conns", served);
+        });
+        let url = format!("http://127.0.0.1:{}/BunnyZip-Setup-9.9.9.exe", port);
+        let mut seen: Vec<(u64, u64)> = Vec::new();
+        let r = download(&url, "BunnyZip-Setup-9.9.9.exe", &want, &mut |d, t| seen.push((d, t)));
+        eprintln!("first download => {:?} (progress samples {})", r, seen.len());
+        let path = r.unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(!seen.is_empty());
+        assert_eq!(seen.last().unwrap().0, payload.len() as u64);
+        let bad = download(&url, "BunnyZip-Setup-9.9.9.exe", "deadbeef", &mut |_, _| {});
+        eprintln!("bad-hash download => {:?}", bad);
+        assert!(bad.is_err());
+        stop.store(true, Ordering::SeqCst);
+        let _ = srv.join();
+    }
+
+    #[test]
+    #[ignore]
+    fn live_manifest_override_check() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        let manifest = r#"{"version":"9.9.9","url":"https://example.com/releases","notes":"测试说明","asset_url":"https://example.com/BunnyZip-Setup-9.9.9.exe","asset_name":"BunnyZip-Setup-9.9.9.exe","asset_size":123456,"sha256":"abc123"}"#;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let srv = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let mut req = [0u8; 2048];
+            let _ = sock.read(&mut req);
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                manifest.len(),
+                manifest
+            );
+            let _ = sock.write_all(resp.as_bytes());
+            let _ = sock.flush();
+        });
+        std::env::set_var("BUNNYZIP_UPDATE_URL", format!("http://127.0.0.1:{}/manifest.json", port));
+        let r = check().unwrap();
+        std::env::remove_var("BUNNYZIP_UPDATE_URL");
+        let _ = srv.join();
+        assert_eq!(r.source, "manifest");
+        assert_eq!(r.latest, "9.9.9");
+        assert!(r.has_update);
+        assert_eq!(r.asset_name, "BunnyZip-Setup-9.9.9.exe");
+        assert_eq!(r.asset_size, 123456);
+        assert_eq!(r.sha256, "abc123");
+    }
+
+    #[test]
+    fn sha256_vectors() {
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            sha256_hex(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            sha256_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+        );
     }
 }

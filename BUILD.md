@@ -7,7 +7,7 @@
 | 目录 | 说明 |
 | --- | --- |
 | `archiver/` | 全部源码：`src-tauri/`（Rust 后端）、`dist/`（`index.html` 主界面 + `progress.html` 独立进度小窗 + 字体/图标）、`installer/BunnyZip.nsi`（NSIS 安装脚本）、`ctxdll/`（右键菜单 COM 组件）、`shell/`（Win11 稀疏包清单） |
-| `BunnyZip/` | 可直接运行的成品目录：`BunnyZip.exe`、`BunnyZip-Setup-1.3.4.exe`、`7z.dll`、`WebView2Loader.dll`、`bunnyzip_ctx.dll`、`icons\`、`shell\`、许可文件 |
+| `BunnyZip/` | 可直接运行的成品目录：`BunnyZip.exe`、`BunnyZip-Setup-1.3.5.exe`、`7z.dll`、`WebView2Loader.dll`、`bunnyzip_ctx.dll`、`icons\`、`shell\`、许可文件 |
 | `vendor/7zip/` | 7-Zip 官方 DLL/EXE 与许可（构建与运行依赖 `7z.dll`） |
 | `tools/mingw64/bin/` | 构建时只需其中的 `windres.exe` 及依赖 DLL（已随包提供，无需另装 MSYS2/MinGW） |
 | `tools/windres-wrap/` | `windres.exe` 预处理兼容包装器源码（迁移包缺 `cc1.exe`，见下方「工具链说明」） |
@@ -161,6 +161,21 @@ cargo test --release --bin bunnyzip update::tests::compares_versions
 - **Win11 新式菜单（ctxdll + AppxManifest）**：去掉 `BunnyZip` 父菜单与 `EnumSubCommands`。7 个独立 CLSID（`...1B01`~`...1B07`：open / extract-here / extract-to / compress / quick7z / quickzip / bg-open）各自实现单个一级命令；`GetFlags` 恒 `ECF_DEFAULT`，`GetIcon` 统一返回 exe 图标，`EnumSubCommands` 恒 `E_NOTIMPL`；`AppxManifest.xml` 版本 1.2.0.0，`*` 注册 6 个 Verb（解压三项用 `ECS_HIDDEN` 在非压缩包上隐藏）、`Directory` 注册 3 个压缩项、`Directory\Background` 注册 4 项（打开 BunnyZip + 3 个压缩项）；`ctxmenu.rs` 的 `ALL_CLSIDS` 同步 7 个 CLSID 的 InprocServer32 注册/清理。
 - **传统菜单（Win10 / Win11 回退）**：`write_legacy` 不再写父菜单/级联容器，直接在 `*\shell`、`Directory\shell` 写 `BunnyZipQuick7z`（压缩为 .7z）/ `BunnyZipQuickZip`（压缩为 .zip）/ `BunnyZipCompress`（添加到压缩包…），`Directory\Background\shell` 写 `BunnyZipBgQuick7z` / `BunnyZipBgQuickZip` / `BunnyZipBgCompress`；压缩包扩展名的解压三项保持原样（各扩展名下各 3 个一级项）。`remove_legacy_keys` 同时清理旧父菜单/容器键（`BunnyZip`、`BunnyZip.Menu.*`）和新平铺键；单测 `legacy_flat_shape` 覆盖。
 - **验证**：`cargo test --release legacy_flat_shape` 通过；python ctypes 直接 `DllGetClassObject` 调用 7 个新 CLSID 验证标题/图标/状态/无子命令；隔离实例 CDP 验证进度窗 `topmost=false`、最小化 `IsIconic=true`、`progress_resume` 恢复、标题栏截图正常。
+
+## 1.3.5 修复菜单栏无法点击；从 GitHub Releases 检查并自动更新；视图切换图标动效
+
+> 安装包 `BunnyZip/BunnyZip-Setup-1.3.5.exe`（含 1.3.5 exe、自动更新完成后自动重启的新版安装脚本）。
+
+- **菜单栏点不开（根因 + 修复）**：菜单并入标题栏后，`.menu-root` 是普通 `div`，标题栏自定义拖拽逻辑 `isInteractiveTarget(t)` 只排除了 `button, input, select, textarea, a, .search, .win-controls, .icon-btn`，按下菜单时 `pointerdown` 被当成拖拽起点并 `setPointerCapture`，随后的 `click` 被吞掉。选择器补上 `, .menubar` 后文件 / 编辑 / 视图 / 工具 / 帮助全部可点、悬停可切换菜单、菜单项可触发动作。
+- **视图切换图标 hover 动效**：列表按钮 `:first-child:hover svg path` 三条 `path`（`M9 6h11M9 12h11M9 18h11` 拆成 3 条）依次从右往左写出——`@keyframes vsWrite`（`transform-origin: right center`，`scaleX 0→1.02→1`，`opacity 0→1`），`delay 0/.1/.2s`，`.4s cubic-bezier(.3,.85,.3,1)`；网格按钮 `:last-child:hover svg rect` 四格从图标画面外飞入汇聚——`@keyframes vsIn`（`--ox/--oy` = ±12px，按左上/右上/左下/右下分别取 sign；`scale .94 → 1.04 → 1`，`opacity 0→1`），`delay 0/.055/.11/.165s`，`.46s cubic-bezier(.22,.85,.3,1)`；靠 svg 默认 `overflow:hidden` 裁切画面外部分。
+- **自动更新（GitHub Releases，自研 WinHTTP，不用 tauri-plugin-updater）**：`update.rs` 重写——
+  - 检查：先看自定义清单（环境变量 `BUNNYZIP_UPDATE_URL` 或 `%APPDATA%\com.rin75.bunnyzip\update_url.txt` 第一行，JSON 字段 `version/url/notes/asset_url/asset_name/asset_size/sha256`），未配置时查询 `https://api.github.com/repos/Nimoo27/BunnyZip/releases/latest`（取 `tag_name/body/html_url/published_at/assets`，资产名匹配 `BunnyZip-Setup*.exe`，`digest` 去 `sha256:` 前缀）；404 → `configured:false`（仓库暂无 Release），403/429 → 提示 API 限流。版本比较按数字段逐段比。
+  - 代理：`WinHttpOpen` 依次尝试环境变量 `HTTPS_PROXY/https_proxy/HTTP_PROXY/ALL_PROXY` → 注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`（`ProxyEnable`/`ProxyServer`，支持 `https=host:port;http=...` 写法 / `ProxyOverride`）→ 直连。`normalize_proxy` 去掉协议前缀与路径；绕过列表过滤掉含 `:`（IPv6、端口）或 `[A-Za-z0-9.*-_<>]` 以外字符的项，否则 `WinHttpOpen` 报 `ERROR_INVALID_PARAMETER`（87）。
+  - 下载：`download_update(url, name, sha256)` 保存到 `%LOCALAPPDATA%\com.rin75.bunnyzip\updates\`，302 跟随用 `WinHttpSetOption(88 /* WINHTTP_OPTION_REDIRECT_POLICY */, 2)`；进度节流 80ms 以 `update-progress` 事件 `{done,total}` 推给前端；SHA-256 自实现，校验失败删除文件。
+  - 安装：`install_update(path)` 校验路径在 updates 目录且文件名为 `bunnyzip-setup*.exe`，`ShellExecuteW("runas", path, "/S /AUTOUPDATE=1")`，600ms 后 `app.exit(0)`。
+  - 安装脚本（`installer/BunnyZip.nsi`）：`!include "StrFunc.nsh"` + `${Using:StrFunc} StrStr`（调用必须写在 include 之后），安装末尾检测 `/AUTOUPDATE=1` 则 `Exec 'explorer.exe "$INSTDIR\${APP_EXE}"'` 降权重启新版（不设 RUNAS 标志，避免以管理员身份重启）。
+  - 前端（`index.html`）：启动 4 秒后 `autoCheckUpdate()` 静默检查；「帮助 → 检查更新」手动检查。发现新版本弹「软件更新」（发布页 / 稍后 / 立即更新，无资产时「前往下载」）；下载中弹「正在更新」进度条（`#updProgBar`/`#updProgText`）；完成后「正在安装更新」；失败弹「更新失败」（发布页 / 关闭 / 重试）。`updBusy` 期间 Esc、点遮罩、点「稍后」都不会关闭弹窗。`initUpdateProgress` 必须用 `window.__TAURI__.event.listen`，不能引用脚本后部才 `const` 的 `invoke`（TDZ 会让整段脚本失效）。
+- **验证**：Rust 单测 `compares_versions` / `installer_names` / `sha256_vectors` 通过；`#[ignore]` 实测 `live_download_redirect_and_hash`（本地 302 + 进度采样 + 错哈希拒绝）、`live_manifest_override_check`、`live_github_check` 通过；前端用 msedge + mock `__TAURI__` 跑通更新弹窗全流程与失败重试、五个菜单真实点击与悬停切换、视图切换 `animationName` 与延迟。注意：本机实测「检查更新」要有可更新版本，仓库必须发布 Release 并上传 `BunnyZip-Setup-x.y.z.exe` 资产。
 
 ## 关键实现备忘
 
