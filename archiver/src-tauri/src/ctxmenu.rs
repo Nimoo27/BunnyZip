@@ -43,25 +43,47 @@ const ARCHIVE_EXTS: &[&str] = &[
     "lzma", "jar", "apk",
 ];
 
+/// 旧版父菜单 / 级联容器键（仅用于升级时清理，不再写入）
 const STAR_KEY: &str = "Software\\Classes\\*\\shell\\BunnyZip";
 const BG_KEY: &str = "Software\\Classes\\Directory\\Background\\shell\\BunnyZip";
 const DIR_KEY: &str = "Software\\Classes\\Directory\\shell\\BunnyZip";
 const MARKER_KEY: &str = "Software\\BunnyZip";
-/// 传统级联菜单的子命令容器（位于 HKCU\Software\Classes，映射到 HKCR）
 const FILE_MENU_KEY: &str = "Software\\Classes\\BunnyZip.Menu.File";
 const BG_MENU_KEY: &str = "Software\\Classes\\BunnyZip.Menu.Bg";
-const FILE_MENU_NAME: &str = "BunnyZip.Menu.File";
-const BG_MENU_NAME: &str = "BunnyZip.Menu.Bg";
 
-/// 与 ctxdll 中的 CLSID_OPEN（文件/文件夹子菜单根）/ CLSID_COMPRESS（背景子菜单根）保持一致
-pub const CLSID_OPEN: &str = "{7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B01}";
-pub const CLSID_COMPRESS: &str = "{7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B02}";
+/// 传统菜单一级压缩项（键名, 标签, 命令行参数）——文件与文件夹共用
+const FILE_FLAT_VERBS: &[(&str, &str, &str)] = &[
+    ("BunnyZipQuick7z", "压缩为 .7z", "--quick7z"),
+    ("BunnyZipQuickZip", "压缩为 .zip", "--quickzip"),
+    ("BunnyZipCompress", "添加到压缩包…", "--compress"),
+];
+/// 文件夹空白处的一级压缩项
+const BG_FLAT_VERBS: &[(&str, &str, &str)] = &[
+    ("BunnyZipBgQuick7z", "压缩当前文件夹为 .7z", "--quick7z"),
+    ("BunnyZipBgQuickZip", "压缩当前文件夹为 .zip", "--quickzip"),
+    ("BunnyZipBgCompress", "添加到压缩包…", "--compress"),
+];
+
+/// 与 ctxdll 中 7 个 IExplorerCommand 类保持一致（每个一级菜单项一个 CLSID）
+const ALL_CLSIDS: [&str; 7] = [
+    "{7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B01}",
+    "{7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B02}",
+    "{7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B03}",
+    "{7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B04}",
+    "{7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B05}",
+    "{7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B06}",
+    "{7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B07}",
+];
 
 #[derive(Serialize, Clone)]
 pub struct CtxResult {
     pub enabled: bool,
     pub new_menu: bool,
     pub note: String,
+}
+
+fn flat_key(scope: &str, verb: &str) -> String {
+    format!("Software\\Classes\\{}\\shell\\{}", scope, verb)
 }
 
 fn ext_key(ext: &str, verb: &str) -> String {
@@ -244,13 +266,21 @@ fn run_ps(script: &PathBuf) -> Result<(), String> {
     }
 }
 
-/// 删除所有传统 verb 键（含旧版本写入的命名）
+/// 删除所有传统 verb 键（含旧版本写入的父菜单/级联容器命名）
 fn remove_legacy_keys() {
     delete_key(STAR_KEY);
     delete_key(BG_KEY);
     delete_key(DIR_KEY);
     delete_key(FILE_MENU_KEY);
     delete_key(BG_MENU_KEY);
+    for scope in ["*", "Directory"] {
+        for (verb, _, _) in FILE_FLAT_VERBS {
+            delete_key(&flat_key(scope, verb));
+        }
+    }
+    for (verb, _, _) in BG_FLAT_VERBS {
+        delete_key(&flat_key("Directory\\Background", verb));
+    }
     for ext in ARCHIVE_EXTS {
         for verb in [
             "BunnyZip",
@@ -263,80 +293,37 @@ fn remove_legacy_keys() {
     }
 }
 
-/// 在级联菜单的子命令容器下写一个子项（标签 + 图标 + 命令）
-fn write_sub_verb(
-    menu_key: &str,
-    verb: &str,
-    label: &str,
-    icon: &str,
-    command: &str,
-) -> Result<(), String> {
-    let key = format!("{}\\shell\\{}", menu_key, verb);
-    write_key(&key, Some(label), &[("MUIVerb", label), ("Icon", icon)])?;
-    write_key(&format!("{}\\command", key), Some(command), &[])?;
-    Ok(())
-}
-
-/// Windows 10 传统菜单：BunnyZip 子菜单 + 压缩包扩展名解压项
-///
-/// 注意：传统菜单的级联子菜单不能用 `SubCommands = ""`（空值只表示「没有子命令」，
-/// 结果就是只显示一级菜单、悬停不展开）。必须用 `ExtendedSubCommandsKey` 指向
-/// 一个子命令容器键，子项放在容器键的 `shell\<verb>` 下（Win7 起支持，HKCU 免提权）。
+/// 传统菜单（Win10 / Win11 回退）：所有动作直接作为一级菜单项，不再有 BunnyZip 父菜单
 fn write_legacy(exe: &str, icon: &str) -> Result<(), String> {
-    // 任意文件
-    let star_values: &[(&str, &str)] = &[
-        ("MUIVerb", "BunnyZip"),
-        ("Icon", icon),
-        ("ExtendedSubCommandsKey", FILE_MENU_NAME),
-        ("MultiSelectModel", "Player"),
-    ];
-    write_key(STAR_KEY, None, star_values)?;
-    for (verb, label, flag) in [
-        ("compress", "添加到压缩包…", "--compress"),
-        ("to7z", "压缩为 .7z", "--quick7z"),
-        ("tozip", "压缩为 .zip", "--quickzip"),
-    ] {
-        write_sub_verb(
-            FILE_MENU_KEY,
-            verb,
-            label,
-            icon,
-            &format!("\"{}\" {} \"%1\"", exe, flag),
-        )?;
+    // 文件（*）与文件夹（Directory）：压缩为 .7z / .zip / 添加到压缩包…
+    for scope in ["*", "Directory"] {
+        for (verb, label, flag) in FILE_FLAT_VERBS {
+            let key = flat_key(scope, verb);
+            write_key(
+                &key,
+                Some(label),
+                &[("Icon", icon), ("MultiSelectModel", "Player")],
+            )?;
+            write_key(
+                &format!("{}\\command", key),
+                Some(&format!("\"{}\" {} \"%1\"", exe, flag)),
+                &[],
+            )?;
+        }
     }
-
-    // 文件夹图标（`*` 只管文件，文件夹必须单独注册在 Directory\shell）
-    let dir_values: &[(&str, &str)] = &[
-        ("MUIVerb", "BunnyZip"),
-        ("Icon", icon),
-        ("ExtendedSubCommandsKey", FILE_MENU_NAME),
-        ("MultiSelectModel", "Player"),
-    ];
-    write_key(DIR_KEY, None, dir_values)?;
 
     // 文件夹空白处
-    let bg_values: &[(&str, &str)] = &[
-        ("MUIVerb", "BunnyZip"),
-        ("Icon", icon),
-        ("ExtendedSubCommandsKey", BG_MENU_NAME),
-        ("MultiSelectModel", "Player"),
-    ];
-    write_key(BG_KEY, None, bg_values)?;
-    for (verb, label, flag) in [
-        ("compress", "添加到压缩包…", "--compress"),
-        ("to7z", "压缩当前文件夹为 .7z", "--quick7z"),
-        ("tozip", "压缩当前文件夹为 .zip", "--quickzip"),
-    ] {
-        write_sub_verb(
-            BG_MENU_KEY,
-            verb,
-            label,
-            icon,
-            &format!("\"{}\" {} \"%V\"", exe, flag),
+    for (verb, label, flag) in BG_FLAT_VERBS {
+        let key = flat_key("Directory\\Background", verb);
+        write_key(&key, Some(label), &[("Icon", icon)])?;
+        write_key(
+            &format!("{}\\command", key),
+            Some(&format!("\"{}\" {} \"%V\"", exe, flag)),
+            &[],
         )?;
     }
 
-    // 压缩包文件：打开 / 解压到当前文件夹 / 解压到同名文件夹
+    // 压缩包文件：打开 / 解压到当前文件夹 / 解压到同名文件夹（按扩展名注册，只在这些类型上出现）
     for ext in ARCHIVE_EXTS {
         for (verb, label, flag) in [
             ("BunnyZipOpen", "用 BunnyZip 打开", "--open"),
@@ -360,8 +347,9 @@ pub fn set_enabled(enabled: bool) -> Result<CtxResult, String> {
 
     if !enabled {
         remove_legacy_keys();
-        delete_key(&clsid_root(CLSID_OPEN));
-        delete_key(&clsid_root(CLSID_COMPRESS));
+        for clsid in ALL_CLSIDS {
+            delete_key(&clsid_root(clsid));
+        }
         delete_key(MARKER_KEY);
         let _ = run_ps(&shell_dir.join("uninstall.ps1"));
         return Ok(CtxResult {
@@ -380,8 +368,8 @@ pub fn set_enabled(enabled: bool) -> Result<CtxResult, String> {
     remove_legacy_keys();
 
     if is_win11() {
-        // Windows 11：优先走新式菜单（稀疏包 + IExplorerCommand 子菜单）
-        for clsid in [CLSID_OPEN, CLSID_COMPRESS] {
+        // Windows 11：优先走新式菜单（稀疏包 + 多个 IExplorerCommand 一级菜单项）
+        for clsid in ALL_CLSIDS {
             write_key(
                 &clsid_key(clsid),
                 Some(&dll),
@@ -398,8 +386,9 @@ pub fn set_enabled(enabled: bool) -> Result<CtxResult, String> {
             Err(e) => {
                 // 新式菜单注册失败（未开启开发者模式 / 包注册被策略拦截 / 非管理员等）：
                 // 清掉半成品，退回当前用户的传统 verb（Win11 位于「显示更多选项」），保证至少可用
-                delete_key(&clsid_root(CLSID_OPEN));
-                delete_key(&clsid_root(CLSID_COMPRESS));
+                for clsid in ALL_CLSIDS {
+                    delete_key(&clsid_root(clsid));
+                }
                 delete_key(MARKER_KEY);
                 match write_legacy(&exe, &icon) {
                     Ok(()) => {
@@ -437,26 +426,43 @@ pub fn set_enabled(enabled: bool) -> Result<CtxResult, String> {
 mod tests {
     use super::*;
 
-    /// 校验传统级联菜单的键结构：父项写 ExtendedSubCommandsKey 指向容器键，
-    /// 子项写在容器键的 shell\<verb>\command 下（测试结束清理，不影响正式注册）
+    /// 校验传统菜单的一级平铺结构：文件 / 文件夹 / 背景各有独立的压缩 verb 与 command，
+    /// 压缩包扩展名保留解压三项；旧的 BunnyZip 父菜单与级联容器不再写入
     #[test]
-    fn legacy_cascade_shape() {
+    fn legacy_flat_shape() {
         let exe = "C:\\test\\BunnyZip.exe";
         let icon = "\"C:\\test\\BunnyZip.exe\",0";
         remove_legacy_keys();
         write_legacy(exe, icon).unwrap();
-        assert!(key_exists(STAR_KEY));
-        assert!(key_exists(DIR_KEY));
-        assert!(key_exists(BG_KEY));
-        assert!(key_exists(FILE_MENU_KEY));
-        assert!(key_exists(BG_MENU_KEY));
-        for verb in ["compress", "to7z", "tozip"] {
-            assert!(key_exists(&format!("{}\\shell\\{}", FILE_MENU_KEY, verb)));
-            assert!(key_exists(&format!("{}\\shell\\{}\\command", FILE_MENU_KEY, verb)));
-            assert!(key_exists(&format!("{}\\shell\\{}", BG_MENU_KEY, verb)));
-            assert!(key_exists(&format!("{}\\shell\\{}\\command", BG_MENU_KEY, verb)));
+        assert!(!key_exists(STAR_KEY));
+        assert!(!key_exists(DIR_KEY));
+        assert!(!key_exists(BG_KEY));
+        assert!(!key_exists(FILE_MENU_KEY));
+        assert!(!key_exists(BG_MENU_KEY));
+        for scope in ["*", "Directory"] {
+            for (verb, _, _) in FILE_FLAT_VERBS {
+                let key = flat_key(scope, verb);
+                assert!(key_exists(&key), "missing {}", key);
+                assert!(key_exists(&format!("{}\\command", key)));
+            }
+        }
+        for (verb, _, _) in BG_FLAT_VERBS {
+            let key = flat_key("Directory\\Background", verb);
+            assert!(key_exists(&key), "missing {}", key);
+            assert!(key_exists(&format!("{}\\command", key)));
+        }
+        for verb in ["BunnyZipOpen", "BunnyZipExtractHere", "BunnyZipExtractTo"] {
+            let key = ext_key("zip", verb);
+            assert!(key_exists(&key), "missing {}", key);
+            assert!(key_exists(&format!("{}\\command", key)));
         }
         remove_legacy_keys();
-        assert!(!key_exists(FILE_MENU_KEY));
+        for (verb, _, _) in FILE_FLAT_VERBS {
+            assert!(!key_exists(&flat_key("*", verb)));
+            assert!(!key_exists(&flat_key("Directory", verb)));
+        }
+        for (verb, _, _) in BG_FLAT_VERBS {
+            assert!(!key_exists(&flat_key("Directory\\Background", verb)));
+        }
     }
 }

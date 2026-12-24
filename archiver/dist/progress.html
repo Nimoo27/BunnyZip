@@ -94,12 +94,13 @@
     margin: 3px 0 0; font-size:12px; color: var(--text-2);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .prog-close{
+  .prog-winbtns{ display:flex; align-items:center; gap:2px; flex-shrink:0; }
+  .prog-min, .prog-close{
     width: 28px; height: 28px; border: none; background: transparent;
     color: var(--text-2); border-radius: 8px; display: grid; place-items: center;
     cursor: pointer; flex-shrink: 0;
   }
-  .prog-close:hover{ background: var(--hover); color: var(--text); }
+  .prog-min:hover, .prog-close:hover{ background: var(--hover); color: var(--text); }
   .prog-pct-row{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:9px; }
   .prog-pct{
     font-size: 34px; font-weight:700; line-height:1;
@@ -253,9 +254,14 @@
         <h2 id="progTitle">正在解压</h2>
         <p id="progSub"></p>
       </div>
-      <button class="prog-close" id="progClose" title="关闭">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m5 5 14 14M19 5 5 19"/></svg>
-      </button>
+      <div class="prog-winbtns">
+        <button class="prog-min" id="progMin" title="最小化">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg>
+        </button>
+        <button class="prog-close" id="progClose" title="关闭">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m5 5 14 14M19 5 5 19"/></svg>
+        </button>
+      </div>
     </div>
     <div class="prog-pct-row">
       <div class="prog-pct"><span id="progPct">0</span><small>%</small></div>
@@ -308,6 +314,7 @@
     bg: document.getElementById('progBg'),
     main: document.getElementById('progMain'),
     close: document.getElementById('progClose'),
+    min: document.getElementById('progMin'),
   };
   const STAT_ACTIVE = '<svg class="spin" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3a9 9 0 1 1-6.4 2.6"/></svg>';
   const STAT_DONE = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
@@ -727,6 +734,12 @@
   el.cancel.addEventListener('click', cancel);
   el.bg.addEventListener('click', closeWindow);
   el.close.addEventListener('click', closeWindow);
+  el.min.addEventListener('click', () => {
+    const tw = window.__TAURI__;
+    if (tw && tw.window){
+      try { Promise.resolve(tw.window.getCurrentWindow().minimize()).catch(() => {}); } catch (e) {}
+    }
+  });
   el.main.addEventListener('click', () => {
     if (!st.done || !st.dest) return;
     if (invoke) invoke('reveal_path', { path: st.dest, select: false }).catch(() => {});
@@ -760,7 +773,7 @@
     const PosCtor = tw.window.PhysicalPosition;
     const card = document.getElementById('progCard');
     const capEl = document.documentElement;
-    const IGNORE = 'button, a, input, select, textarea, .prog-error, .prog-close';
+    const IGNORE = 'button, a, input, select, textarea, .prog-error, .prog-close, .prog-min';
     let drag = null;
     function stopDrag(){
       if (!drag) return;

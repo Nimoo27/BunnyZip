@@ -1,17 +1,17 @@
-//! BunnyZip 的 Windows 11 新式右键菜单命令（IExplorerCommand + 级联子菜单）。
+//! BunnyZip 的 Windows 11 新式右键菜单命令（IExplorerCommand，平铺一级菜单）。
 //!
 //! 由稀疏 MSIX 包通过 `windows.comServer` / `windows.fileExplorerContextMenus` 注册。
-//! 两个 COM 类都是子菜单根：
-//!   - CLSID_OPEN      ：文件 / 文件夹右键 → BunnyZip 子菜单
-//!   - CLSID_COMPRESS  ：文件夹空白处右键 → BunnyZip 子菜单
-//! 子项通过 EnumSubCommands 动态返回，点击后拼命令行拉起同目录的 BunnyZip.exe。
+//! 每个动作对应一个独立 CLSID，直接作为一级菜单项显示（不再有 BunnyZip 子菜单）：
+//!   - CLSID_OPEN / EXTRACT_HERE / EXTRACT_TO ：仅压缩包文件显示
+//!   - CLSID_QUICK7Z / QUICKZIP / COMPRESS    ：文件、文件夹、文件夹空白处
+//!   - CLSID_BG_OPEN                          ：文件夹空白处「打开 BunnyZip」
+//! 点击后拼命令行拉起同目录的 BunnyZip.exe。
 
 #![allow(non_snake_case)]
 
 use std::ffi::c_void;
 use std::ptr;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Mutex;
 
 const S_OK: i32 = 0;
 const S_FALSE: i32 = 1;
@@ -23,7 +23,6 @@ const E_INVALIDARG: i32 = 0x8000_7000u32 as i32;
 const ECS_ENABLED: u32 = 0;
 const ECS_HIDDEN: u32 = 2;
 const ECF_DEFAULT: u32 = 0;
-const ECF_HASSUBCOMMANDS: u32 = 1;
 
 const SIGDN_FILESYSPATH: u32 = 0x8005_8000;
 const INVALID_FILE_ATTRIBUTES: u32 = 0xFFFF_FFFF;
@@ -43,8 +42,6 @@ const K_COMPRESS: u8 = 3;
 const K_QUICK7Z: u8 = 4;
 const K_QUICKZIP: u8 = 5;
 const K_BG_OPEN: u8 = 6;
-const K_ROOT_FILE: u8 = 7;
-const K_ROOT_BG: u8 = 8;
 
 /* ---------------- GUID ---------------- */
 
@@ -73,13 +70,21 @@ const IID_IUNKNOWN: Guid = Guid::new(0, 0, 0, [0xC0, 0, 0, 0, 0, 0, 0, 0x46]);
 const IID_ICLASSFACTORY: Guid = Guid::new(1, 0, 0, [0xC0, 0, 0, 0, 0, 0, 0, 0x46]);
 const IID_IEXPLORERCOMMAND: Guid =
     Guid::new(0xA08CE4D0, 0xFA25, 0x44AB, [0xB5, 0x7C, 0xC7, 0xB1, 0xC3, 0x23, 0xE0, 0xB9]);
-const IID_IENUMEXPLORERCOMMAND: Guid =
-    Guid::new(0xA88826F8, 0x186F, 0x4987, [0xAA, 0xDE, 0xEA, 0x0C, 0xEF, 0x8F, 0xBF, 0xE8]);
 
 pub const CLSID_OPEN: Guid =
     Guid::new(0x7B1E2C4A, 0x9D3F, 0x4A6B, [0x8E, 0x51, 0x2F, 0x4C, 0x6D, 0x8A, 0x1B, 0x01]);
-pub const CLSID_COMPRESS: Guid =
+pub const CLSID_EXTRACT_HERE: Guid =
     Guid::new(0x7B1E2C4A, 0x9D3F, 0x4A6B, [0x8E, 0x51, 0x2F, 0x4C, 0x6D, 0x8A, 0x1B, 0x02]);
+pub const CLSID_EXTRACT_TO: Guid =
+    Guid::new(0x7B1E2C4A, 0x9D3F, 0x4A6B, [0x8E, 0x51, 0x2F, 0x4C, 0x6D, 0x8A, 0x1B, 0x03]);
+pub const CLSID_COMPRESS: Guid =
+    Guid::new(0x7B1E2C4A, 0x9D3F, 0x4A6B, [0x8E, 0x51, 0x2F, 0x4C, 0x6D, 0x8A, 0x1B, 0x04]);
+pub const CLSID_QUICK7Z: Guid =
+    Guid::new(0x7B1E2C4A, 0x9D3F, 0x4A6B, [0x8E, 0x51, 0x2F, 0x4C, 0x6D, 0x8A, 0x1B, 0x05]);
+pub const CLSID_QUICKZIP: Guid =
+    Guid::new(0x7B1E2C4A, 0x9D3F, 0x4A6B, [0x8E, 0x51, 0x2F, 0x4C, 0x6D, 0x8A, 0x1B, 0x06]);
+pub const CLSID_BG_OPEN: Guid =
+    Guid::new(0x7B1E2C4A, 0x9D3F, 0x4A6B, [0x8E, 0x51, 0x2F, 0x4C, 0x6D, 0x8A, 0x1B, 0x07]);
 
 /* ---------------- Win32 ---------------- */
 
@@ -369,8 +374,6 @@ struct Command {
     vtbl: *const IExplorerCommandVtbl,
     refs: AtomicU32,
     kind: u8,
-    /// 仅子菜单根使用：子命令对象地址（持有各 1 个引用）
-    children: Mutex<Vec<usize>>,
 }
 
 #[repr(C)]
@@ -407,7 +410,6 @@ fn new_command(kind: u8) -> *mut c_void {
         vtbl: &CMD_VTBL as *const IExplorerCommandVtbl,
         refs: AtomicU32::new(1),
         kind,
-        children: Mutex::new(Vec::new()),
     });
     Box::into_raw(cmd) as *mut c_void
 }
@@ -436,54 +438,10 @@ unsafe extern "system" fn cmd_release(this: *mut c_void) -> u32 {
     let c = &*(this as *const Command);
     let prev = c.refs.fetch_sub(1, Ordering::SeqCst);
     if prev <= 1 {
-        let kids: Vec<usize> = {
-            let mut g = c.children.lock().unwrap_or_else(|e| e.into_inner());
-            std::mem::take(&mut *g)
-        };
-        for addr in kids {
-            cmd_release(addr as *mut c_void);
-        }
         drop(Box::from_raw(this as *mut Command));
         0
     } else {
         prev - 1
-    }
-}
-
-/// 根据当前选中项决定子菜单内容
-unsafe fn root_kinds(kind: u8, items: *mut c_void) -> Vec<u8> {
-    match kind {
-        K_ROOT_FILE => {
-            let paths = item_paths(items);
-            let mut v = Vec::new();
-            if paths.len() == 1 && is_archive(&paths[0]) && !is_dir(&paths[0]) {
-                v.push(K_OPEN);
-                v.push(K_EXTRACT_HERE);
-                v.push(K_EXTRACT_TO);
-            }
-            v.push(K_COMPRESS);
-            v.push(K_QUICK7Z);
-            v.push(K_QUICKZIP);
-            v
-        }
-        K_ROOT_BG => vec![K_BG_OPEN, K_COMPRESS, K_QUICK7Z, K_QUICKZIP],
-        _ => Vec::new(),
-    }
-}
-
-unsafe fn set_children(root: *mut c_void, kinds: &[u8]) {
-    let c = &*(root as *const Command);
-    let mut new_ptrs: Vec<usize> = Vec::with_capacity(kinds.len());
-    for k in kinds {
-        new_ptrs.push(new_command(*k) as usize);
-    }
-    let old: Vec<usize> = {
-        let mut g = c.children.lock().unwrap_or_else(|e| e.into_inner());
-        let old = std::mem::replace(&mut *g, new_ptrs);
-        old
-    };
-    for addr in old {
-        cmd_release(addr as *mut c_void);
     }
 }
 
@@ -496,11 +454,6 @@ unsafe extern "system" fn cmd_get_title(
         return E_INVALIDARG;
     }
     let c = &*(this as *const Command);
-    if c.kind == K_ROOT_FILE || c.kind == K_ROOT_BG {
-        let kinds = root_kinds(c.kind, items);
-        set_children(this, &kinds);
-        return dup_str("BunnyZip", out);
-    }
     let paths = item_paths(items);
     let title = match c.kind {
         K_OPEN => "用 BunnyZip 打开".to_string(),
@@ -531,20 +484,15 @@ unsafe extern "system" fn cmd_get_title(
 }
 
 unsafe extern "system" fn cmd_get_icon(
-    this: *mut c_void,
+    _this: *mut c_void,
     _items: *mut c_void,
     out: *mut *mut u16,
 ) -> i32 {
     if out.is_null() {
         return E_INVALIDARG;
     }
-    let c = &*(this as *const Command);
-    if c.kind == K_ROOT_FILE || c.kind == K_ROOT_BG {
-        let p = exe_path();
-        return dup_str(&p, out);
-    }
-    *out = ptr::null_mut();
-    E_NOTIMPL
+    let p = exe_path();
+    dup_str(&p, out)
 }
 
 unsafe extern "system" fn cmd_get_tooltip(
@@ -577,7 +525,7 @@ unsafe extern "system" fn cmd_get_state(
     }
     let c = &*(this as *const Command);
     match c.kind {
-        K_ROOT_FILE | K_ROOT_BG => {
+        K_BG_OPEN => {
             *out = ECS_ENABLED;
         }
         K_OPEN | K_EXTRACT_HERE | K_EXTRACT_TO => {
@@ -654,9 +602,6 @@ unsafe extern "system" fn cmd_invoke(
     let exe = exe_path();
     let mut cmdline = quote_arg(&exe);
 
-    if c.kind == K_ROOT_FILE || c.kind == K_ROOT_BG {
-        return E_FAIL;
-    }
     if c.kind == K_BG_OPEN {
         return spawn_exe(&cmdline);
     }
@@ -709,168 +654,22 @@ unsafe extern "system" fn cmd_invoke(
     spawn_exe(&cmdline)
 }
 
-unsafe extern "system" fn cmd_get_flags(this: *mut c_void, out: *mut u32) -> i32 {
+unsafe extern "system" fn cmd_get_flags(_this: *mut c_void, out: *mut u32) -> i32 {
     if out.is_null() {
         return E_INVALIDARG;
     }
-    let c = &*(this as *const Command);
-    *out = if c.kind == K_ROOT_FILE || c.kind == K_ROOT_BG {
-        ECF_HASSUBCOMMANDS
-    } else {
-        ECF_DEFAULT
-    };
+    *out = ECF_DEFAULT;
     S_OK
 }
 
 unsafe extern "system" fn cmd_enum_sub_commands(
-    this: *mut c_void,
+    _this: *mut c_void,
     out: *mut *mut c_void,
 ) -> i32 {
     if out.is_null() {
         return E_INVALIDARG;
     }
     *out = ptr::null_mut();
-    let c = &*(this as *const Command);
-    if c.kind != K_ROOT_FILE && c.kind != K_ROOT_BG {
-        return E_NOTIMPL;
-    }
-    let empty = {
-        let g = c.children.lock().unwrap_or_else(|e| e.into_inner());
-        g.is_empty()
-    };
-    if empty {
-        let kinds = root_kinds(c.kind, ptr::null_mut());
-        set_children(this, &kinds);
-    }
-    let en = Box::new(Enum {
-        vtbl: &ENUM_VTBL as *const IEnumExplorerCommandVtbl,
-        refs: AtomicU32::new(1),
-        parent: this,
-        pos: 0,
-    });
-    cmd_add_ref(this);
-    *out = Box::into_raw(en) as *mut c_void;
-    S_OK
-}
-
-/* ---------------- IEnumExplorerCommand ---------------- */
-
-#[repr(C)]
-struct Enum {
-    vtbl: *const IEnumExplorerCommandVtbl,
-    refs: AtomicU32,
-    parent: *mut c_void,
-    pos: usize,
-}
-
-#[repr(C)]
-struct IEnumExplorerCommandVtbl {
-    qi: unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32,
-    add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
-    release: unsafe extern "system" fn(*mut c_void) -> u32,
-    next: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void, *mut u32) -> i32,
-    skip: unsafe extern "system" fn(*mut c_void, u32) -> i32,
-    reset: unsafe extern "system" fn(*mut c_void) -> i32,
-    clone: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32,
-}
-
-static ENUM_VTBL: IEnumExplorerCommandVtbl = IEnumExplorerCommandVtbl {
-    qi: enum_qi,
-    add_ref: enum_add_ref,
-    release: enum_release,
-    next: enum_next,
-    skip: enum_skip,
-    reset: enum_reset,
-    clone: enum_clone,
-};
-
-unsafe extern "system" fn enum_qi(
-    this: *mut c_void,
-    riid: *const Guid,
-    ppv: *mut *mut c_void,
-) -> i32 {
-    if riid.is_null() || ppv.is_null() {
-        return E_INVALIDARG;
-    }
-    let r = &*riid;
-    if r.is(&IID_IUNKNOWN) || r.is(&IID_IENUMEXPLORERCOMMAND) {
-        *ppv = this;
-        enum_add_ref(this);
-        S_OK
-    } else {
-        *ppv = ptr::null_mut();
-        E_NOINTERFACE
-    }
-}
-
-unsafe extern "system" fn enum_add_ref(this: *mut c_void) -> u32 {
-    let e = &*(this as *const Enum);
-    e.refs.fetch_add(1, Ordering::SeqCst) + 1
-}
-
-unsafe extern "system" fn enum_release(this: *mut c_void) -> u32 {
-    let e = &*(this as *const Enum);
-    let prev = e.refs.fetch_sub(1, Ordering::SeqCst);
-    if prev <= 1 {
-        let parent = e.parent;
-        drop(Box::from_raw(this as *mut Enum));
-        cmd_release(parent);
-        0
-    } else {
-        prev - 1
-    }
-}
-
-unsafe extern "system" fn enum_next(
-    this: *mut c_void,
-    celt: u32,
-    out: *mut *mut c_void,
-    fetched: *mut u32,
-) -> i32 {
-    if out.is_null() {
-        return E_INVALIDARG;
-    }
-    let e = &mut *(this as *mut Enum);
-    let root = &*(e.parent as *const Command);
-    let kids = root.children.lock().unwrap_or_else(|err| err.into_inner());
-    let mut count = 0u32;
-    for i in 0..celt as usize {
-        if e.pos + i < kids.len() {
-            let child = kids[e.pos + i] as *mut c_void;
-            cmd_add_ref(child);
-            *out.add(i) = child;
-            count += 1;
-        } else {
-            *out.add(i) = ptr::null_mut();
-        }
-    }
-    e.pos += count as usize;
-    if !fetched.is_null() {
-        *fetched = count;
-    }
-    if count == celt {
-        S_OK
-    } else {
-        S_FALSE
-    }
-}
-
-unsafe extern "system" fn enum_skip(this: *mut c_void, celt: u32) -> i32 {
-    let e = &mut *(this as *mut Enum);
-    e.pos += celt as usize;
-    S_OK
-}
-
-unsafe extern "system" fn enum_reset(this: *mut c_void) -> i32 {
-    let e = &mut *(this as *mut Enum);
-    e.pos = 0;
-    S_OK
-}
-
-unsafe extern "system" fn enum_clone(_this: *mut c_void, out: *mut *mut c_void) -> i32 {
-    if !out.is_null() {
-        *out = ptr::null_mut();
-    }
     E_NOTIMPL
 }
 
@@ -980,9 +779,19 @@ pub extern "system" fn DllGetClassObject(
         *ppv = ptr::null_mut();
         let clsid = &*rclsid;
         let kind = if clsid.is(&CLSID_OPEN) {
-            K_ROOT_FILE
+            K_OPEN
+        } else if clsid.is(&CLSID_EXTRACT_HERE) {
+            K_EXTRACT_HERE
+        } else if clsid.is(&CLSID_EXTRACT_TO) {
+            K_EXTRACT_TO
         } else if clsid.is(&CLSID_COMPRESS) {
-            K_ROOT_BG
+            K_COMPRESS
+        } else if clsid.is(&CLSID_QUICK7Z) {
+            K_QUICK7Z
+        } else if clsid.is(&CLSID_QUICKZIP) {
+            K_QUICKZIP
+        } else if clsid.is(&CLSID_BG_OPEN) {
+            K_BG_OPEN
         } else {
             return 0x8004_0154u32 as i32; // CLASS_E_CLASSNOTAVAILABLE
         };

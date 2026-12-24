@@ -7,7 +7,7 @@
 | 目录 | 说明 |
 | --- | --- |
 | `archiver/` | 全部源码：`src-tauri/`（Rust 后端）、`dist/`（`index.html` 主界面 + `progress.html` 独立进度小窗 + 字体/图标）、`installer/BunnyZip.nsi`（NSIS 安装脚本）、`ctxdll/`（右键菜单 COM 组件）、`shell/`（Win11 稀疏包清单） |
-| `BunnyZip/` | 可直接运行的成品目录：`BunnyZip.exe`、`BunnyZip-Setup-1.3.3.exe`、`7z.dll`、`WebView2Loader.dll`、`bunnyzip_ctx.dll`、`icons\`、`shell\`、许可文件 |
+| `BunnyZip/` | 可直接运行的成品目录：`BunnyZip.exe`、`BunnyZip-Setup-1.3.4.exe`、`7z.dll`、`WebView2Loader.dll`、`bunnyzip_ctx.dll`、`icons\`、`shell\`、许可文件 |
 | `vendor/7zip/` | 7-Zip 官方 DLL/EXE 与许可（构建与运行依赖 `7z.dll`） |
 | `tools/mingw64/bin/` | 构建时只需其中的 `windres.exe` 及依赖 DLL（已随包提供，无需另装 MSYS2/MinGW） |
 | `tools/windres-wrap/` | `windres.exe` 预处理兼容包装器源码（迁移包缺 `cc1.exe`，见下方「工具链说明」） |
@@ -152,6 +152,15 @@ cargo test --release --bin bunnyzip update::tests::compares_versions
 
 - 传统菜单的 `Software\Classes\*\shell` 只匹配文件、不匹配文件夹，`write_legacy` 之前只写了 `*`、`Directory\Background`，漏了 `Directory\shell`（`DIR_KEY` 常量早就有但没写入），所以旧菜单下文件夹图标右键完全没有 BunnyZip。
 - 现在 `write_legacy` 也会写 `Software\Classes\Directory\shell\BunnyZip`，`ExtendedSubCommandsKey` 复用 `BunnyZip.Menu.File`（`%1` 对文件夹同样展开为文件夹路径），子项为 添加到压缩包… / 压缩为 .7z / 压缩为 .zip。Win11 新式菜单的 AppxManifest 本来就有 `Directory` 项，不受影响。单测补了 `DIR_KEY` 断言。
+
+## 1.3.4 进度小窗取消置顶 + 最小化按钮；右键菜单全部平铺为一级
+
+> 安装包 `BunnyZip/BunnyZip-Setup-1.3.4.exe`（含 1.3.4 exe、新版 bunnyzip_ctx.dll、清单 1.2.0.0）。
+
+- **进度小窗**：`tauri.conf.json` 的 progress 窗口 `alwaysOnTop:false`、`skipTaskbar:false`（取消置顶后可被其他窗口盖住；显示到任务栏，最小化后能从任务栏点回来）；`progress_open` 里补 `set_always_on_top(false)` + `unminimize()`，`progress_resume` 补 `unminimize()`；`progress.html` 标题栏右侧新增 `#progMin` 最小化按钮（调用 `getCurrentWindow().minimize()`，加入拖拽 IGNORE 列表），与关闭按钮并排放在 `.prog-winbtns`。
+- **Win11 新式菜单（ctxdll + AppxManifest）**：去掉 `BunnyZip` 父菜单与 `EnumSubCommands`。7 个独立 CLSID（`...1B01`~`...1B07`：open / extract-here / extract-to / compress / quick7z / quickzip / bg-open）各自实现单个一级命令；`GetFlags` 恒 `ECF_DEFAULT`，`GetIcon` 统一返回 exe 图标，`EnumSubCommands` 恒 `E_NOTIMPL`；`AppxManifest.xml` 版本 1.2.0.0，`*` 注册 6 个 Verb（解压三项用 `ECS_HIDDEN` 在非压缩包上隐藏）、`Directory` 注册 3 个压缩项、`Directory\Background` 注册 4 项（打开 BunnyZip + 3 个压缩项）；`ctxmenu.rs` 的 `ALL_CLSIDS` 同步 7 个 CLSID 的 InprocServer32 注册/清理。
+- **传统菜单（Win10 / Win11 回退）**：`write_legacy` 不再写父菜单/级联容器，直接在 `*\shell`、`Directory\shell` 写 `BunnyZipQuick7z`（压缩为 .7z）/ `BunnyZipQuickZip`（压缩为 .zip）/ `BunnyZipCompress`（添加到压缩包…），`Directory\Background\shell` 写 `BunnyZipBgQuick7z` / `BunnyZipBgQuickZip` / `BunnyZipBgCompress`；压缩包扩展名的解压三项保持原样（各扩展名下各 3 个一级项）。`remove_legacy_keys` 同时清理旧父菜单/容器键（`BunnyZip`、`BunnyZip.Menu.*`）和新平铺键；单测 `legacy_flat_shape` 覆盖。
+- **验证**：`cargo test --release legacy_flat_shape` 通过；python ctypes 直接 `DllGetClassObject` 调用 7 个新 CLSID 验证标题/图标/状态/无子命令；隔离实例 CDP 验证进度窗 `topmost=false`、最小化 `IsIconic=true`、`progress_resume` 恢复、标题栏截图正常。
 
 ## 关键实现备忘
 

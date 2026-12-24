@@ -429,6 +429,9 @@ fn progress_open(
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.hide();
     }
+    // 进度窗不再强制置顶：普通窗口，可被其他窗口盖住；从最小化恢复后再显示
+    let _ = win.set_always_on_top(false);
+    let _ = win.unminimize();
     let _ = win.show();
     let _ = win.set_focus();
     Ok(())
@@ -466,6 +469,7 @@ fn progress_resume(app: AppHandle) {
         let _ = m.hide();
     }
     if let Some(w) = app.get_webview_window("progress") {
+        let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
     }
