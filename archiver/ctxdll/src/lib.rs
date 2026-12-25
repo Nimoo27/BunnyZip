@@ -2,7 +2,7 @@
 //!
 //! 由稀疏 MSIX 包通过 `windows.comServer` / `windows.fileExplorerContextMenus` 注册。
 //! 每个动作对应一个独立 CLSID，直接作为一级菜单项显示（不再有 BunnyZip 子菜单）：
-//!   - CLSID_OPEN / EXTRACT_HERE / EXTRACT_TO ：仅压缩包文件显示
+//!   - CLSID_OPEN / EXTRACT_HERE / EXTRACT_TO / EXTRACT_SMART ：仅压缩包文件显示
 //!   - CLSID_QUICK7Z / QUICKZIP / COMPRESS    ：文件、文件夹、文件夹空白处
 //!   - CLSID_BG_OPEN                          ：文件夹空白处「打开 BunnyZip」
 //! 点击后拼命令行拉起同目录的 BunnyZip.exe。
@@ -42,6 +42,7 @@ const K_COMPRESS: u8 = 3;
 const K_QUICK7Z: u8 = 4;
 const K_QUICKZIP: u8 = 5;
 const K_BG_OPEN: u8 = 6;
+const K_EXTRACT_SMART: u8 = 7;
 
 /* ---------------- GUID ---------------- */
 
@@ -85,6 +86,8 @@ pub const CLSID_QUICKZIP: Guid =
     Guid::new(0x7B1E2C4A, 0x9D3F, 0x4A6B, [0x8E, 0x51, 0x2F, 0x4C, 0x6D, 0x8A, 0x1B, 0x06]);
 pub const CLSID_BG_OPEN: Guid =
     Guid::new(0x7B1E2C4A, 0x9D3F, 0x4A6B, [0x8E, 0x51, 0x2F, 0x4C, 0x6D, 0x8A, 0x1B, 0x07]);
+pub const CLSID_EXTRACT_SMART: Guid =
+    Guid::new(0x7B1E2C4A, 0x9D3F, 0x4A6B, [0x8E, 0x51, 0x2F, 0x4C, 0x6D, 0x8A, 0x1B, 0x08]);
 
 /* ---------------- Win32 ---------------- */
 
@@ -462,6 +465,7 @@ unsafe extern "system" fn cmd_get_title(
             Some(p) => format!("解压到 \"{}\\\"", strip_ext(&file_name(p))),
             None => "解压到同名文件夹".to_string(),
         },
+        K_EXTRACT_SMART => "智能解压".to_string(),
         K_COMPRESS => "添加到压缩包…".to_string(),
         K_QUICK7Z => {
             if paths.is_empty() {
@@ -528,7 +532,7 @@ unsafe extern "system" fn cmd_get_state(
         K_BG_OPEN => {
             *out = ECS_ENABLED;
         }
-        K_OPEN | K_EXTRACT_HERE | K_EXTRACT_TO => {
+        K_OPEN | K_EXTRACT_HERE | K_EXTRACT_TO | K_EXTRACT_SMART => {
             let paths = item_paths(items);
             if paths.len() == 1 && is_archive(&paths[0]) && !is_dir(&paths[0]) {
                 *out = ECS_ENABLED;
@@ -626,6 +630,10 @@ unsafe extern "system" fn cmd_invoke(
         }
         K_EXTRACT_TO => {
             cmdline.push_str(" --extract-to ");
+            cmdline.push_str(&quote_arg(&paths[0]));
+        }
+        K_EXTRACT_SMART => {
+            cmdline.push_str(" --extract-smart ");
             cmdline.push_str(&quote_arg(&paths[0]));
         }
         K_COMPRESS => {
@@ -792,6 +800,8 @@ pub extern "system" fn DllGetClassObject(
             K_QUICKZIP
         } else if clsid.is(&CLSID_BG_OPEN) {
             K_BG_OPEN
+        } else if clsid.is(&CLSID_EXTRACT_SMART) {
+            K_EXTRACT_SMART
         } else {
             return 0x8004_0154u32 as i32; // CLASS_E_CLASSNOTAVAILABLE
         };

@@ -21,7 +21,8 @@
         "transparent": true,
         "shadow": false,
         "resizable": true,
-        "visible": false
+        "visible": false,
+        "dragDropEnabled": false
       },
       {
         "label": "progress",

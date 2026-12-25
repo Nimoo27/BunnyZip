@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>BunnyZip 1.3.5 安装</title>
+<style>
+  @font-face { font-family: "HarmonyOS Sans SC"; src: url("fonts/HarmonyOS_SansSC_Regular.ttf"); font-weight: 400 500; }
+  @font-face { font-family: "HarmonyOS Sans SC"; src: url("fonts/HarmonyOS_SansSC_Bold.ttf"); font-weight: 600 700; }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #ffffff; }
+  body {
+    font-family: "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
+    color: #1e293b;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .win {
+    width: 100vw;
+    height: 100vh;
+    background: #ffffff;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    overflow: hidden;
+  }
+  .titlebar {
+    height: 36px;
+    display: flex;
+    align-items: center;
+    padding: 0 0 0 12px;
+    font-size: 12.5px;
+    flex-shrink: 0;
+    background: #f8fafc;
+    color: #1e293b;
+    border-bottom: 1px solid rgba(0,0,0,.04);
+  }
+  .titlebar img { width: 17px; height: 17px; margin-right: 8px; pointer-events: none; }
+  .titlebar .tbtns { margin-left: auto; display: flex; height: 100%; }
+  .titlebar .tb { width: 44px; display: flex; align-items: center; justify-content: center; font-size: 13px; color: #475569; cursor: default; }
+  .titlebar .tb:hover { background: rgba(0,0,0,.06); }
+  .titlebar .tb.close:hover { background: #e81123; color: #fff; }
+
+  .btn {
+    font-family: inherit;
+    font-size: 13px;
+    padding: 7px 20px;
+    min-width: 92px;
+    border-radius: 6px;
+    cursor: pointer;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #1e293b;
+    transition: background-color .15s, border-color .15s, color .15s;
+  }
+  .btn:hover { background: #f8fafc; border-color: #94a3b8; }
+  .btn-blue {
+    background: #0a84ff;
+    border-color: #0a84ff;
+    color: #fff;
+    font-weight: 500;
+    box-shadow: 0 4px 12px rgba(10, 132, 255, .28);
+  }
+  .btn-blue:hover { background: #0073e6; border-color: #0073e6; color: #fff; }
+
+  .progress-track { height: 7px; border-radius: 4px; background: #e8eef5; overflow: hidden; margin-top: 26px; }
+  .progress-fill { height: 100%; width: 0%; border-radius: 4px; background: linear-gradient(90deg, #0a84ff, #4cc2ff); transition: width .12s linear; }
+
+  .chk { display: inline-flex; align-items: center; gap: 8px; margin-top: 20px; font-size: 13px; color: #1e293b; cursor: pointer; }
+  .chk-box {
+    width: 16px; height: 16px; flex-shrink: 0;
+    border-radius: 4px; border: 1.5px solid #cbd5e1; background: #ffffff;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .chk-box.on {
+    background-color: #0a84ff; border-color: #0a84ff;
+  }
+  .chk-box svg { width: 11px; height: 11px; display: none; }
+  .chk-box.on svg { display: block; }
+
+  .b-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 20px 0 0; position: relative; }
+  .b-steps { display: flex; align-items: center; gap: 0; margin-bottom: 6px; flex-shrink: 0; }
+  .b-dot { width: 8px; height: 8px; border-radius: 50%; background: #dbe4ef; position: relative; transition: all .2s; }
+  .b-dot.on { background: #0a84ff; width: 22px; border-radius: 4px; }
+  .b-line { width: 26px; height: 1.5px; background: #e2e8f0; }
+  .b-center { flex: 1; width: 100%; position: relative; }
+  .b-center .b-ico { position: absolute; left: 50%; top: 32px; margin-left: -32px; }
+  .b-center .b-title { position: absolute; left: 0; right: 0; top: 108px; margin-top: 0; text-align: center; }
+  .b-center .b-sub { position: absolute; left: 0; right: 0; top: 143px; margin-top: 0; text-align: center; }
+  .b-center .b-card { position: absolute; left: 50%; margin-left: -215px; top: 174px; margin-top: 0 !important; }
+  .b-ico { width: 64px; height: 64px; filter: drop-shadow(0 8px 14px rgba(10,132,255,.2)); }
+  .b-title { margin-top: 12px; font-size: 21px; font-weight: 600; color: #0f172a; }
+  .b-sub { margin-top: 6px; font-size: 13px; color: #64748b; text-align: center; }
+  .b-card { width: 100%; max-width: 430px; margin-top: 24px; text-align: left; font-size: 13px; color: #334155; line-height: 1.8; }
+  .b-card.center { text-align: center; }
+  .b-input { display: flex; align-items: center; gap: 10px; margin-top: 12px; background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px 12px; border-radius: 10px; }
+  .b-input input { flex: 1; border: none; background: transparent; font-family: inherit; font-size: 13px; outline: none; color: #1e293b; }
+  .b-foot { margin-top: auto; width: 100%; flex-shrink: 0; height: 62px; border-top: 1px solid #f1f5f9; background: #fafbfd; display: flex; align-items: flex-start; justify-content: space-between; padding: 8px 26px 0; }
+  .btn.b-primary { width: 120px; min-width: 120px; padding: 7px 0; text-align: center; white-space: nowrap; }
+  .btn.b-cancel { width: 88px; min-width: 88px; padding: 7px 0; text-align: center; white-space: nowrap; }
+  .btn[disabled] { cursor: default; }
+  .btn-blue[disabled]:hover { background: #0a84ff; border-color: #0a84ff; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+  const pagesOrder = ['welcome', 'dir', 'inst', 'finish'];
+  let mode = 'install';       // 'install' | 'uninstall'
+  let page = 'welcome';       // welcome | dir | inst | finish
+  let installDir = 'C:\\Program Files\\BunnyZip';
+  let freeGb = 66.9;
+  let requiredMb = 50.9;
+  let runAssoc = true;
+  let pct = 0;
+  let statusText = '正在写入 BunnyZip.exe…';
+  let instError = '';
+  let menuWarn = '';
+  let stepIdxOverride = -1;
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function send(obj) {
+    window.ipc.postMessage(JSON.stringify(obj));
+  }
+
+  function stepsHtml(idx) {
+    let s = '';
+    for (let i = 0; i < 4; i++) {
+      s += `<div class="b-dot ${i === idx ? 'on' : ''}"></div>`;
+      if (i < 3) s += '<div class="b-line"></div>';
+    }
+    return s;
+  }
+
+  function chkHtml() {
+    return `<label class="chk" id="runChk"><span class="chk-box ${runAssoc ? 'on' : ''}" id="runChkBox"><svg viewBox="0 0 12 12"><path d="M2.4 6.2 4.8 8.6 9.6 3.4" fill="none" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span>立即运行 BunnyZip 并设置文件关联</label>`;
+  }
+
+  function bindChk() {
+    const el = document.getElementById('runChk');
+    if (!el) return;
+    el.addEventListener('click', (e) => {
+      e.preventDefault();
+      runAssoc = !runAssoc;
+      const box = document.getElementById('runChkBox');
+      if (box) box.classList.toggle('on', runAssoc);
+    });
+  }
+
+  function render() {
+    let title = '';
+    let sub = '';
+    let bodyHtml = '';
+    let footHtml = '';
+    let idx = pagesOrder.indexOf(page);
+    if (stepIdxOverride >= 0) idx = stepIdxOverride;
+
+    if (mode === 'install') {
+      if (page === 'welcome') {
+        title = '欢迎使用 BunnyZip 1.3.5';
+        bodyHtml = `<p>现代、美观、简洁、轻快的压缩工具<br>支持ZIP、7Z、RAR等主流格式</p><p style="margin-top:16px">点击「下一步」开始安装</p>`;
+        footHtml = `<div class="b-foot" style="justify-content:space-between"><button class="btn b-cancel" onclick="actClose()">取消</button><button class="btn btn-blue b-primary" onclick="actGotoDir()">立即安装</button></div>`;
+      } else if (page === 'dir') {
+        title = '选择安装位置';
+        sub = '选择 BunnyZip 的安装位置，保持默认即可快速安装。';
+        bodyHtml = `<div style="font-size:12.5px;color:#64748b">选择安装目录</div>
+          <div class="b-input"><span style="color:#64748b;font-size:13px">&#128193;</span><input id="dirInput" value="${esc(installDir)}" readonly><button class="btn" style="min-width:64px;padding:5px 10px;border-radius:7px" onclick="send({cmd:'browse'})">更改</button></div>
+          <div style="margin-top:10px;font-size:12px;color:#94a3b8">所需 ${requiredMb.toFixed(1)} MB · 磁盘剩余 ${freeGb.toFixed(1)} GB</div>`;
+        footHtml = `<div class="b-foot" style="justify-content:space-between"><button class="btn b-cancel" onclick="actBack()">取消</button><button class="btn btn-blue b-primary" onclick="actStartInstall()">开始安装</button></div>`;
+      } else if (page === 'inst') {
+        title = '正在安装';
+        sub = '正在安装 BunnyZip，请稍候…';
+        const statusColor = instError ? '#e5484d' : '#94a3b8';
+        bodyHtml = `<div style="text-align:center;font-size:26px;font-weight:600;color:#0a84ff;margin-top:6px">${pct}%</div>
+          <div class="progress-track" style="margin-top:12px"><div class="progress-fill" style="width:${pct}%"></div></div>
+          <div style="text-align:center;font-size:12px;color:${statusColor};margin-top:10px">${esc(statusText)}</div>`;
+        if (instError) {
+          footHtml = `<div class="b-foot" style="justify-content:space-between"><button class="btn b-cancel" onclick="actClose()">取消</button><button class="btn btn-blue b-primary" onclick="actRetryInstall()">重试</button></div>`;
+        } else {
+          footHtml = `<div class="b-foot" style="justify-content:space-between"><button class="btn b-cancel" onclick="actCancelInst()">取消</button><button class="btn btn-blue b-primary" disabled>正在安装…</button></div>`;
+        }
+      } else {
+        title = '安装完成';
+        bodyHtml = `<p>BunnyZip 已成功安装到本机。</p><p style="margin-top:12px;color:#475569;font-size:12.5px">现代、美观、简洁、轻快的压缩工具</p>
+          ${menuWarn ? `<p style="margin-top:10px;color:#b45309;font-size:12px;line-height:1.6">${esc(menuWarn)}</p>` : ''}
+          <div>${chkHtml()}</div>`;
+        footHtml = `<div class="b-foot" style="justify-content:center"><button class="btn btn-blue b-primary" onclick="actFinish()">完成</button></div>`;
+      }
+    } else {
+      // Uninstall flow, same visual language
+      if (page === 'welcome') {
+        idx = 0;
+        title = '卸载 BunnyZip';
+        sub = '将从本机移除 BunnyZip 及其文件关联。';
+        bodyHtml = `<p>即将移除 BunnyZip 程序文件、右键菜单组件</p><p style="margin-top:8px">与桌面、开始菜单快捷方式。</p>`;
+        footHtml = `<div class="b-foot" style="justify-content:space-between"><button class="btn b-cancel" onclick="actClose()">取消</button><button class="btn btn-blue b-primary" onclick="actStartUninstall()">卸载</button></div>`;
+      } else if (page === 'inst') {
+        idx = 2;
+        title = '正在卸载';
+        sub = '正在卸载 BunnyZip，请稍候…';
+        bodyHtml = `<div style="text-align:center;font-size:26px;font-weight:600;color:#0a84ff;margin-top:6px">${pct}%</div>
+          <div class="progress-track" style="margin-top:12px"><div class="progress-fill" style="width:${pct}%"></div></div>
+          <div style="text-align:center;font-size:12px;color:#94a3b8;margin-top:10px">${esc(statusText)}</div>`;
+        footHtml = `<div class="b-foot" style="justify-content:flex-end"><button class="btn btn-blue b-primary" disabled>正在卸载…</button></div>`;
+      } else {
+        idx = 3;
+        title = '卸载完成';
+        bodyHtml = `<p>BunnyZip 已从本机移除。</p><p style="margin-top:12px;color:#475569;font-size:12.5px">程序文件与文件关联已清理完成，<br>点击「完成」关闭卸载程序。</p>`;
+        footHtml = `<div class="b-foot" style="justify-content:center"><button class="btn btn-blue b-primary" onclick="actClose()">完成</button></div>`;
+      }
+    }
+
+    const titleText = mode === 'install' ? 'BunnyZip 1.3.5 安装' : '卸载 BunnyZip';
+    document.getElementById('app').innerHTML = `<div class="win">
+      <div class="titlebar" id="titlebar"><img src="icon.png" alt=""><span>${titleText}</span>
+        <div class="tbtns"><div class="tb" id="tbMin">&#8210;</div><div class="tb" id="tbMax">&#9633;</div><div class="tb close" id="tbClose">&#10005;</div></div></div>
+      <div class="b-wrap">
+        <div class="b-steps">${stepsHtml(idx)}</div>
+        <div class="b-center">
+          <img class="b-ico" src="icon.png">
+          <div class="b-title">${esc(title)}</div>
+          ${sub ? `<div class="b-sub">${esc(sub)}</div>` : ''}
+          <div class="b-card ${page !== 'dir' && page !== 'inst' ? 'center' : ''}" style="${page === 'welcome' && !sub ? 'margin-top:20px;color:#475569;' : (page === 'welcome' ? 'margin-top:20px;color:#475569;' : '')}">${bodyHtml}</div>
+        </div>
+        ${footHtml}
+      </div></div>`;
+
+    document.getElementById('tbMin').addEventListener('click', (e) => { e.stopPropagation(); send({ cmd: 'min' }); });
+    document.getElementById('tbClose').addEventListener('click', (e) => { e.stopPropagation(); send({ cmd: 'close' }); });
+    document.getElementById('titlebar').addEventListener('mousedown', (e) => {
+      if (e.target.closest('.tbtns')) return;
+      send({ cmd: 'drag' });
+    });
+    bindChk();
+  }
+
+  function actClose() { send({ cmd: 'close' }); }
+  function actGotoDir() { page = 'dir'; render(); send({ cmd: 'page', page: 'dir' }); }
+  function actBack() { page = 'welcome'; render(); send({ cmd: 'page', page: 'welcome' }); }
+  function actStartInstall() {
+    instError = '';
+    pct = 0;
+    statusText = '正在准备安装…';
+    page = 'inst';
+    render();
+    send({ cmd: 'start', dir: installDir });
+  }
+  function actRetryInstall() { actStartInstall(); }
+  function actCancelInst() { send({ cmd: 'cancel_inst' }); }
+  function actFinish() { send({ cmd: 'finish', run_assoc: runAssoc }); }
+  function actStartUninstall() {
+    pct = 0;
+    statusText = '正在准备卸载…';
+    page = 'inst';
+    render();
+    send({ cmd: 'start_uninstall' });
+  }
+
+  // Messages from Rust backend
+  window.__fromRust = function (msg) {
+    if (!msg || typeof msg !== 'object') return;
+    switch (msg.type) {
+      case 'init':
+        mode = msg.mode || 'install';
+        installDir = msg.install_dir || installDir;
+        freeGb = typeof msg.free_gb === 'number' ? msg.free_gb : freeGb;
+        requiredMb = typeof msg.required_mb === 'number' ? msg.required_mb : requiredMb;
+        page = 'welcome';
+        render();
+        break;
+      case 'dir':
+        installDir = msg.path || installDir;
+        if (typeof msg.free_gb === 'number') freeGb = msg.free_gb;
+        if (page === 'dir') render();
+        break;
+      case 'progress':
+        pct = Math.max(0, Math.min(100, msg.pct || 0));
+        if (msg.text) statusText = msg.text;
+        if (page === 'inst') render();
+        break;
+      case 'install_done':
+        pct = 100;
+        menuWarn = msg.menu_warn || '';
+        page = 'finish';
+        render();
+        break;
+      case 'install_error':
+        instError = msg.error || '安装失败';
+        statusText = instError;
+        page = 'inst';
+        render();
+        break;
+      case 'uninstall_done':
+        pct = 100;
+        page = 'finish';
+        render();
+        break;
+      case 'uninstall_error':
+        page = 'finish';
+        render();
+        break;
+    }
+  };
+
+  // Deterministic state switch for offscreen screenshot verification
+  window.__demoState = function (p) {
+    mode = 'install';
+    stepIdxOverride = -1;
+    menuWarn = '';
+    instError = '';
+    page = p;
+    if (p === 'inst') {
+      pct = 64;
+      statusText = '正在写入 BunnyZip.exe…';
+    }
+    render();
+  };
+
+  window.addEventListener('DOMContentLoaded', () => {
+    render();
+    send({ cmd: 'ui_ready' });
+  });
+</script>
+</body>
+</html>

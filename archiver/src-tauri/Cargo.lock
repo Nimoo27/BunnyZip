@@ -176,6 +176,9 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "webview2-com",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

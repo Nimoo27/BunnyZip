@@ -56,56 +56,48 @@ const REG_SZ: u32 = 1;
 pub const PROG_ID: &str = "BunnyZip.Archive";
 const BACKUP_KEY: &str = "Software\\BunnyZip\\AssocBackup";
 
-/// 常用格式使用各自的 ProgID 与图标，其余格式统一用 BunnyZip.Archive（通用图标）
-const ALL_PROG_IDS: &[&str] = &[
-    "BunnyZip.zip",
-    "BunnyZip.7z",
-    "BunnyZip.rar",
-    "BunnyZip.iso",
-    "BunnyZip.wim",
-    "BunnyZip.Archive",
-];
-
-fn prog_id_for(ext: &str) -> &'static str {
-    match ext {
-        "zip" => "BunnyZip.zip",
-        "7z" => "BunnyZip.7z",
-        "rar" => "BunnyZip.rar",
-        "iso" => "BunnyZip.iso",
-        "wim" => "BunnyZip.wim",
-        _ => PROG_ID,
+/// 每个支持的压缩格式一个独立 ProgID（BunnyZip.<ext>）和独立图标；BunnyZip.Archive 作为通用兜底
+fn prog_id_for(ext: &str) -> String {
+    if ARCHIVE_EXTS.contains(&ext) {
+        format!("BunnyZip.{}", ext)
+    } else {
+        PROG_ID.to_string()
     }
 }
 
-fn icon_name_for(ext: &str) -> &'static str {
-    match ext {
-        "zip" => "zip.ico",
-        "7z" => "7z.ico",
-        "rar" => "rar.ico",
-        "iso" => "iso.ico",
-        "wim" => "wim.ico",
-        _ => "generic.ico",
+fn icon_name_for(ext: &str) -> String {
+    if ext == "001" {
+        "generic.ico".to_string()
+    } else if ARCHIVE_EXTS.contains(&ext) {
+        format!("{}.ico", ext)
+    } else {
+        "generic.ico".to_string()
     }
 }
 
-fn prog_label(prog_id: &str) -> &'static str {
+fn prog_label(prog_id: &str) -> String {
     match prog_id {
-        "BunnyZip.zip" => "BunnyZip ZIP 压缩包",
-        "BunnyZip.7z" => "BunnyZip 7Z 压缩包",
-        "BunnyZip.rar" => "BunnyZip RAR 压缩包",
-        "BunnyZip.iso" => "BunnyZip ISO 镜像",
-        "BunnyZip.wim" => "BunnyZip WIM 镜像",
-        _ => "BunnyZip 压缩包",
+        "BunnyZip.zip" => "BunnyZip ZIP 压缩包".into(),
+        "BunnyZip.7z" => "BunnyZip 7Z 压缩包".into(),
+        "BunnyZip.rar" => "BunnyZip RAR 压缩包".into(),
+        "BunnyZip.iso" => "BunnyZip ISO 镜像".into(),
+        "BunnyZip.wim" => "BunnyZip WIM 镜像".into(),
+        "BunnyZip.Archive" => "BunnyZip 压缩包".into(),
+        "BunnyZip.001" => "BunnyZip 分卷压缩包".into(),
+        other => {
+            let ext = other.trim_start_matches("BunnyZip.").to_ascii_uppercase();
+            format!("BunnyZip {} 压缩包", ext)
+        }
     }
 }
 
 fn is_our_progid(v: &str) -> bool {
-    ALL_PROG_IDS.contains(&v)
+    v.starts_with("BunnyZip.")
 }
 
 const ARCHIVE_EXTS: &[&str] = &[
     "7z", "zip", "rar", "tar", "gz", "tgz", "xz", "txz", "bz2", "tbz2", "zst", "iso", "cab", "wim",
-    "lzma", "jar", "apk",
+    "lzma", "jar", "apk", "001",
 ];
 
 #[derive(Serialize, Clone)]
@@ -271,9 +263,10 @@ fn restore_ext(ext: &str) {
             }
         }
     }
-    for pid in ALL_PROG_IDS {
-        delete_value(&format!("{}\\OpenWithProgids", ext_key), pid);
+    for e in ARCHIVE_EXTS {
+        delete_value(&format!("{}\\OpenWithProgids", ext_key), &format!("BunnyZip.{}", e));
     }
+    delete_value(&format!("{}\\OpenWithProgids", ext_key), PROG_ID);
     delete_value(&format!("{}\\OpenWithProgids", ext_key), "BunnyZip.exe");
     delete_key(&backup_key);
 }
@@ -287,11 +280,11 @@ fn link_ext(ext: &str) -> Result<(), String> {
         let _ = write_key(&backup_key, Some(&old), &[]);
     }
     let pid = prog_id_for(ext);
-    write_key(&ext_key, Some(pid), &[])?;
+    write_key(&ext_key, Some(&pid), &[])?;
     write_key(
         &format!("{}\\OpenWithProgids", ext_key),
         None,
-        &[(pid, ""), ("BunnyZip.exe", "")],
+        &[(pid.as_str(), ""), ("BunnyZip.exe", "")],
     )?;
     Ok(())
 }
@@ -316,21 +309,17 @@ fn write_progids() -> Result<(), String> {
     };
     let cmd = format!("\"{}\" \"%1\"", exe);
 
-    // 每个常用格式一个 ProgID（各自图标），其余格式共用通用 ProgID
-    for pid in ALL_PROG_IDS {
-        let icon = match *pid {
-            "BunnyZip.zip" => icon_of("zip.ico"),
-            "BunnyZip.7z" => icon_of("7z.ico"),
-            "BunnyZip.rar" => icon_of("rar.ico"),
-            "BunnyZip.iso" => icon_of("iso.ico"),
-            "BunnyZip.wim" => icon_of("wim.ico"),
-            _ => icon_of("generic.ico"),
-        };
+    // 每个支持的格式一个 ProgID（各自图标），另加通用 ProgID 兜底
+    let mut prog_ids: Vec<String> = ARCHIVE_EXTS.iter().map(|e| format!("BunnyZip.{}", e)).collect();
+    prog_ids.push(PROG_ID.to_string());
+    for pid in &prog_ids {
+        let ext = pid.trim_start_matches("BunnyZip.");
+        let icon = icon_of(&icon_name_for(if ext == "Archive" { "" } else { ext }));
         let label = prog_label(pid);
         write_key(
             &format!("Software\\Classes\\{}", pid),
-            Some(label),
-            &[("FriendlyTypeName", label)],
+            Some(&label),
+            &[("FriendlyTypeName", label.as_str())],
         )?;
         write_key(
             &format!("Software\\Classes\\{}\\DefaultIcon", pid),
@@ -353,7 +342,7 @@ fn write_progids() -> Result<(), String> {
     )?;
     write_key(
         &format!("{}\\DefaultIcon", app_key),
-        Some(&icon_of("generic.ico")),
+        Some(&format!("{},0", exe)),
         &[],
     )?;
     write_key(
@@ -379,9 +368,10 @@ pub fn set_selected(exts: &[String]) -> Result<AssocResult, String> {
         for ext in ARCHIVE_EXTS {
             restore_ext(ext);
         }
-        for pid in ALL_PROG_IDS {
-            delete_key(&format!("Software\\Classes\\{}", pid));
+        for e in ARCHIVE_EXTS {
+            delete_key(&format!("Software\\Classes\\BunnyZip.{}", e));
         }
+        delete_key(&format!("Software\\Classes\\{}", PROG_ID));
         delete_key("Software\\Classes\\Applications\\BunnyZip.exe");
         delete_key(BACKUP_KEY);
         notify_shell();

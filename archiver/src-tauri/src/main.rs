@@ -2,10 +2,12 @@
 
 mod assoc;
 mod ctxmenu;
+mod native_drop;
 mod history;
 mod pwmgr;
 mod scan;
 mod sevenz;
+mod sysicons;
 mod update;
 
 use serde::Serialize;
@@ -18,8 +20,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+/// 缩略图专用：缓存最近一次为生成缩略图而打开的压缩包（键：路径 + 密码），
+/// 同一目录批量请求缩略图时不必每次都重新 open 整个压缩包
+type ThumbArchCache = Arc<Mutex<Option<(PathBuf, Option<String>, Archive)>>>;
+
 struct AppState {
     archive: Mutex<Option<Archive>>,
+    thumb_arch: ThumbArchCache,
+    open_arch: ThumbArchCache,
+    bg_open_arch: ThumbArchCache,
+    open_bg_cancel: Mutex<Option<Arc<AtomicBool>>>,
     cancel: Mutex<Option<Arc<AtomicBool>>>,
     launch: Mutex<Option<LaunchAction>>,
     progress_init: Mutex<Option<serde_json::Value>>,
@@ -135,6 +145,14 @@ fn archive_tmp_path(archive_path: &Path, suffix: &str) -> PathBuf {
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "archive".into());
     archive_path.with_file_name(format!("{}.{}", name, suffix))
+}
+
+fn reject_split_archive(arch: &Archive) -> Result<(), String> {
+    if arch.volume_count > 0 {
+        Err("分卷压缩包仅支持查看和解压，暂不支持修改内容（可解压后再重新压缩）".into())
+    } else {
+        Ok(())
+    }
 }
 
 fn restore_archive(state: &State<AppState>, archive_path: &Path, pw: Option<&str>) {
@@ -526,6 +544,10 @@ async fn encrypt_archive(
         .unwrap()
         .take()
         .ok_or_else(|| "没有打开的压缩包".to_string())?;
+    if let Err(e) = reject_split_archive(&archive) {
+        *state.archive.lock().unwrap() = Some(archive);
+        return Err(e);
+    }
     let archive_path = archive.path.clone();
     let old_pw = archive.password().map(|s| s.to_string());
     let fmt_name = archive.format_name().to_string();
@@ -611,6 +633,7 @@ async fn encrypt_archive(
             fmt_id,
             lvl,
             new_pw2.as_deref(),
+            0,
             cancel2.clone(),
             move |done, total, cur, out, force| {
                 let pct = 35.0
@@ -762,6 +785,10 @@ async fn archive_update(
         .unwrap()
         .take()
         .ok_or_else(|| "没有打开的压缩包".to_string())?;
+    if let Err(e) = reject_split_archive(&archive) {
+        *state.archive.lock().unwrap() = Some(archive);
+        return Err(e);
+    }
     if password.is_some() {
         archive.set_password(password);
     }
@@ -827,6 +854,46 @@ async fn archive_update(
 /// 双击压缩包内文件：解压到临时目录并用默认程序打开。
 /// 图片：把压缩包内所有图片平铺解压到同一临时目录（当前张及相邻两张先同步解压，
 /// 其余按离当前张的距离由近到远在后台补齐），看图程序即可在同一文件夹里左右翻页。
+/// 计算已打开压缩包缓存的键：包含文件大小与修改时间，压缩包被覆盖修改后自动失效
+fn archive_cache_key(path: &Path) -> PathBuf {
+    let meta = std::fs::metadata(path).ok();
+    let mtime = meta
+        .as_ref()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let len = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+    PathBuf::from(format!("{}|{}|{}", path.to_string_lossy(), mtime, len))
+}
+
+/// 复用缓存的已打开压缩包执行读取，避免每次打开条目都重新扫描一遍包结构
+fn with_cached_archive<T, F>(
+    cache: &ThumbArchCache,
+    real_path: &Path,
+    pw: Option<&str>,
+    f: F,
+) -> Result<T, String>
+where
+    F: FnOnce(&Archive) -> Result<T, String>,
+{
+    let key = archive_cache_key(real_path);
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    let hit = match guard.as_ref() {
+        Some((k, c, _)) => k == &key && c.as_deref() == pw,
+        None => false,
+    };
+    if !hit {
+        let opened = sevenz::open_with_password(real_path, pw)?;
+        *guard = Some((key, pw.map(|s| s.to_string()), opened));
+    }
+    f(&guard.as_ref().unwrap().2)
+}
+
+fn extracted_file_fresh(path: &Path, size: u64) -> bool {
+    path.is_file() && std::fs::metadata(path).map(|m| m.len() == size).unwrap_or(false)
+}
+
 #[tauri::command]
 async fn open_entry(
     app: AppHandle,
@@ -834,7 +901,7 @@ async fn open_entry(
     path: String,
     password: Option<String>,
 ) -> Result<(), String> {
-    let (archive_path, entry_index, entry_path, images, pw) = {
+    let (archive_path, entry_index, entry_path, entry_size, img_indices, pw) = {
         let guard = state.archive.lock().unwrap();
         let archive = guard.as_ref().ok_or_else(|| "没有打开的压缩包".to_string())?;
         let entry = archive
@@ -842,27 +909,13 @@ async fn open_entry(
             .iter()
             .find(|e| !e.is_dir && e.path == path)
             .ok_or_else(|| format!("压缩包内找不到 {}", path))?;
-        let images: Vec<(u32, String)> = if is_image_name(&entry.name) {
-            let mut counts: HashMap<String, usize> = HashMap::new();
-            for e in archive
-                .entries
-                .iter()
-                .filter(|e| !e.is_dir && is_image_name(&e.name))
-            {
-                *counts.entry(e.name.clone()).or_insert(0) += 1;
-            }
+        let is_img = is_image_name(&entry.name);
+        let img_indices: Vec<u32> = if is_img {
             archive
                 .entries
                 .iter()
                 .filter(|e| !e.is_dir && is_image_name(&e.name))
-                .map(|e| {
-                    let flat = if counts.get(&e.name).copied().unwrap_or(0) > 1 {
-                        e.path.replace('/', "_").replace('\\', "_")
-                    } else {
-                        e.name.clone()
-                    };
-                    (e.index, flat)
-                })
+                .map(|e| e.index)
                 .collect()
         } else {
             Vec::new()
@@ -871,124 +924,170 @@ async fn open_entry(
             archive.path.clone(),
             entry.index,
             entry.path.clone(),
-            images,
+            entry.size,
+            img_indices,
             password
                 .filter(|s| !s.is_empty())
                 .or_else(|| archive.password().map(|s| s.to_string())),
         )
     };
 
+    // 上一次打开触发的后台图片预取如果还在跑，先取消，避免抢占当前打开的解码/磁盘
+    if let Some(prev) = state.open_bg_cancel.lock().unwrap().take() {
+        prev.store(true, Ordering::Relaxed);
+    }
+
     let stem = archive_path
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "archive".into());
-    let hash = fnv1a(&archive_path.to_string_lossy());
+    let hash = fnv1a(&archive_cache_key(&archive_path).to_string_lossy());
     let temp_root = std::env::temp_dir()
         .join("BunnyZip")
         .join(format!("{}-{:08x}", stem, hash));
 
-    if images.is_empty() {
-        // 非图片：只解压当前文件，保留压缩包内目录结构
-        let target = temp_root.join(sevenz::sanitize_path(&entry_path));
-        let ap = archive_path.clone();
-        let tr = temp_root.clone();
-        let clicked = entry_index;
-        let pw1 = pw.clone();
-        let app1 = app.clone();
-        tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-            let arch = sevenz::open_with_password(&ap, pw1.as_deref())?;
-            arch.extract_some(&[clicked], &tr, move |done, total, cur, force| {
-                let _ = app1.emit(
-                    "extract-progress",
-                    ProgressPayload {
-                        done,
-                        total,
-                        current: cur.map(|s| s.to_string()),
-                        force,
-                    },
-                );
-            })
-        })
-        .await
-        .map_err(|e| format!("解压线程异常：{}", e))??;
-        shell_open(&target.to_string_lossy())?;
-        if let Some(p) = &pw {
+    let update_pw = |pw_opt: &Option<String>| {
+        if let Some(p) = pw_opt {
             if let Some(a) = state.archive.lock().unwrap().as_mut() {
                 a.set_password(Some(p.clone()));
             }
         }
+    };
+
+    if img_indices.is_empty() {
+        // 非图片：已解压过且大小一致就直接用默认程序打开；否则只解当前文件（保留目录结构）
+        let target = temp_root.join(sevenz::sanitize_path(&entry_path));
+        if !extracted_file_fresh(&target, entry_size) {
+            let ap = archive_path.clone();
+            let tr = temp_root.clone();
+            let clicked = entry_index;
+            let pw1 = pw.clone();
+            let app1 = app.clone();
+            let cache = state.open_arch.clone();
+            tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+                with_cached_archive(&cache, &ap, pw1.as_deref(), |arch| {
+                    arch.extract_some(&[clicked], &tr, move |done, total, cur, force| {
+                        let _ = app1.emit(
+                            "extract-progress",
+                            ProgressPayload {
+                                done,
+                                total,
+                                current: cur.map(|s| s.to_string()),
+                                force,
+                            },
+                        );
+                    })
+                })
+            })
+            .await
+            .map_err(|e| format!("解压线程异常：{}", e))??;
+        }
+        shell_open(&target.to_string_lossy())?;
+        update_pw(&pw);
         return Ok(());
     }
 
-    let flat: HashMap<u32, String> = images.iter().cloned().collect();
-    let clicked_pos = images
+    // 图片：先只解当前这一张立即拉起看图软件；邻近图片在后台单趟有序预取（供看图软件左右翻页）
+    let clicked_pos = img_indices
         .iter()
-        .position(|(i, _)| *i == entry_index)
+        .position(|&i| i == entry_index)
         .unwrap_or(0);
-    let target = temp_root.join(&flat[&entry_index]);
-
-    // 先同步解压：当前张 + 紧邻的下一张 / 上一张
-    let mut first: Vec<u32> = vec![entry_index];
-    if clicked_pos + 1 < images.len() {
-        first.push(images[clicked_pos + 1].0);
-    }
-    if clicked_pos > 0 {
-        first.push(images[clicked_pos - 1].0);
-    }
-    let ap = archive_path.clone();
-    let tr = temp_root.clone();
-    let flat1 = flat.clone();
-    let pw2 = pw.clone();
-    let app1 = app.clone();
-    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-        let arch = sevenz::open_with_password(&ap, pw2.as_deref())?;
-        arch.extract_flat(&first, &tr, &flat1, move |done, total, cur, force| {
-            let _ = app1.emit(
-                "extract-progress",
-                ProgressPayload {
-                    done,
-                    total,
-                    current: cur.map(|s| s.to_string()),
-                    force,
-                },
-            );
-        })
-    })
-    .await
-    .map_err(|e| format!("解压线程异常：{}", e))??;
-
-    // 其余图片按离当前张的距离由近到远在后台逐个解压
-    let mut rest: Vec<u32> = Vec::new();
-    let mut d = 2usize;
-    while clicked_pos + d < images.len() || d <= clicked_pos {
-        if clicked_pos + d < images.len() {
-            rest.push(images[clicked_pos + d].0);
+    let mut neighbor_indices: Vec<u32> = Vec::new();
+    let mut d = 1usize;
+    while neighbor_indices.len() < 80 && (clicked_pos + d < img_indices.len() || d <= clicked_pos) {
+        if clicked_pos + d < img_indices.len() {
+            neighbor_indices.push(img_indices[clicked_pos + d]);
         }
         if d <= clicked_pos {
-            rest.push(images[clicked_pos - d].0);
+            neighbor_indices.push(img_indices[clicked_pos - d]);
         }
         d += 1;
     }
-    if !rest.is_empty() {
-        let ap2 = archive_path.clone();
-        let tr2 = temp_root.clone();
-        let flat2 = flat.clone();
-        let pw3 = pw.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            if let Ok(arch) = sevenz::open_with_password(&ap2, pw3.as_deref()) {
-                for idx in rest {
-                    let _ = arch.extract_flat(&[idx], &tr2, &flat2, |_, _, _, _| {});
-                }
+
+    // 只给当前张与邻近预取张生成平铺文件名，避免给上万张图片全部分配 String
+    let names: HashMap<u32, String> = {
+        let guard = state.archive.lock().unwrap();
+        let mut flat_map = HashMap::new();
+        if let Some(archive) = guard.as_ref() {
+            let mut counts: HashMap<&str, usize> = HashMap::new();
+            for e in archive.entries.iter().filter(|e| !e.is_dir && is_image_name(&e.name)) {
+                *counts.entry(e.name.as_str()).or_insert(0) += 1;
             }
-        });
+            let want: std::collections::HashSet<u32> =
+                std::iter::once(entry_index).chain(neighbor_indices.iter().copied()).collect();
+            for e in archive.entries.iter() {
+                if !want.contains(&e.index) {
+                    continue;
+                }
+                let flat = if counts.get(e.name.as_str()).copied().unwrap_or(0) > 1 {
+                    e.path.replace('/', "_").replace('\\', "_")
+                } else {
+                    e.name.clone()
+                };
+                flat_map.insert(e.index, flat);
+            }
+        }
+        flat_map
+    };
+
+    let clicked_flat = names
+        .get(&entry_index)
+        .cloned()
+        .unwrap_or_else(|| entry_path.replace('/', "_"));
+    let target = temp_root.join(&clicked_flat);
+    if !extracted_file_fresh(&target, entry_size) {
+        let ap = archive_path.clone();
+        let tr = temp_root.clone();
+        let pw1 = pw.clone();
+        let cache = state.open_arch.clone();
+        let one = [(entry_index, clicked_flat.clone())].into_iter().collect::<HashMap<u32, String>>();
+        tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+            with_cached_archive(&cache, &ap, pw1.as_deref(), |arch| {
+                arch.extract_flat(&[entry_index], &tr, &one, |_, _, _, _| {})
+            })
+        })
+        .await
+        .map_err(|e| format!("解压线程异常：{}", e))??;
     }
 
     shell_open(&target.to_string_lossy())?;
-    if let Some(p) = &pw {
-        if let Some(a) = state.archive.lock().unwrap().as_mut() {
-            a.set_password(Some(p.clone()));
+    update_pw(&pw);
+
+    // 后台预取：按索引升序单趟解压（固实压缩只顺序解一遍块），已存在的跳过，可被下一次点击取消
+    let mut bg_list: Vec<u32> = Vec::new();
+    {
+        let guard = state.archive.lock().unwrap();
+        if let Some(ar) = guard.as_ref() {
+            for &idx in &neighbor_indices {
+                if let Some(e) = ar.entries.get(idx as usize) {
+                    if let Some(n) = names.get(&idx) {
+                        if !extracted_file_fresh(&temp_root.join(n), e.size) {
+                            bg_list.push(idx);
+                        }
+                    }
+                }
+            }
         }
     }
+    bg_list.sort_unstable();
+    if !bg_list.is_empty() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        *state.open_bg_cancel.lock().unwrap() = Some(cancel.clone());
+        let ap2 = archive_path.clone();
+        let tr2 = temp_root.clone();
+        let flat2: HashMap<u32, String> = bg_list
+            .iter()
+            .filter_map(|i| names.get(i).map(|n| (*i, n.clone())))
+            .collect();
+        let pw3 = pw.clone();
+        let bg_cache = state.bg_open_arch.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let _ = with_cached_archive(&bg_cache, &ap2, pw3.as_deref(), |arch| {
+                arch.extract_flat_cancel(&bg_list, &tr2, &flat2, cancel, |_, _, _, _| {})
+            });
+        });
+    }
+
     Ok(())
 }
 
@@ -1001,10 +1100,12 @@ async fn compress_start(
     format: String,
     level: u32,
     password: Option<String>,
+    vol_size: Option<u64>,
 ) -> Result<CompressStats, String> {
     if sources.is_empty() {
         return Err("没有选择要压缩的文件".into());
     }
+    let vol_bytes = vol_size.unwrap_or(0);
     let cancel = Arc::new(AtomicBool::new(false));
     *state.cancel.lock().unwrap() = Some(cancel.clone());
 
@@ -1024,6 +1125,7 @@ async fn compress_start(
             fmt_id,
             lvl,
             password.as_deref(),
+            vol_bytes,
             cancel,
             move |done, total, cur, out_bytes, force| {
                 let _ = app2.emit(
@@ -1169,8 +1271,19 @@ async fn image_thumbnails(
         }
     };
     let max = size.unwrap_or(240).clamp(64, 512);
+    let thumb_cache = state.thumb_arch.clone();
+    let path_key2 = path_key.clone();
     let res = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<ThumbItem>, String> {
-        let arch = sevenz::open_with_password(&ap, pw.as_deref())?;
+        let mut cache_guard = thumb_cache.lock().unwrap_or_else(|e| e.into_inner());
+        let hit = match cache_guard.as_ref() {
+            Some((p, c, _)) => p == &path_key2 && c.as_deref() == pw.as_deref(),
+            None => false,
+        };
+        if !hit {
+            let opened = sevenz::open_with_password(&ap, pw.as_deref())?;
+            *cache_guard = Some((path_key2.clone(), pw.clone(), opened));
+        }
+        let arch = &cache_guard.as_ref().unwrap().2;
         let mut names = HashMap::new();
         let mut valid = Vec::new();
         for &idx in &indices {
@@ -1202,19 +1315,64 @@ async fn image_thumbnails(
             }
             return Ok(Vec::new());
         }
-        let mut out = Vec::new();
-        for &idx in &valid {
-            let file = tmp.join(&names[&idx]);
-            let data = std::fs::read(&file).ok().and_then(|bytes| {
-                let img = image::load_from_memory(&bytes).ok()?;
-                let thumb = img.thumbnail(max, max);
-                let mut cur = std::io::Cursor::new(Vec::new());
-                thumb.write_to(&mut cur, image::ImageFormat::Jpeg).ok()?;
-                Some(format!("data:image/jpeg;base64,{}", b64_encode(cur.get_ref())))
+        // 多线程并行解码（图片解码是 CPU 密集型，批量缩略图可随核心数明显提速）
+        let decode_one = |idx: u32| -> Option<String> {
+            let bytes = std::fs::read(tmp.join(&names[&idx])).ok()?;
+            let img = image::load_from_memory(&bytes).ok()?;
+            let thumb = img.thumbnail(max, max);
+            let mut cur = std::io::Cursor::new(Vec::new());
+            let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut cur, 72);
+            thumb.write_with_encoder(enc).ok()?;
+            Some(format!("data:image/jpeg;base64,{}", b64_encode(cur.get_ref())))
+        };
+        let nthreads = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(2)
+            .min(valid.len())
+            .min(8);
+        let mut slots: Vec<Option<String>> = vec![None; valid.len()];
+        if nthreads <= 1 {
+            for (i, &idx) in valid.iter().enumerate() {
+                slots[i] = decode_one(idx);
+            }
+        } else {
+            let chunk = (valid.len() + nthreads - 1) / nthreads;
+            let tmp_ref = &tmp;
+            let names_ref = &names;
+            let decode_ref = &decode_one;
+            let per_thread: Vec<Vec<(usize, Option<String>)>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = valid
+                    .chunks(chunk)
+                    .enumerate()
+                    .map(|(ci, part)| {
+                        scope.spawn(move || {
+                            part.iter()
+                                .enumerate()
+                                .map(|(j, &idx)| (ci * chunk + j, decode_ref(idx)))
+                                .collect::<Vec<_>>()
+                        })
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|h| h.join().unwrap_or_default())
+                    .collect()
             });
-            out.push(ThumbItem { index: idx, data });
+            let _ = (tmp_ref, names_ref);
+            for part in per_thread {
+                for (i, data) in part {
+                    if i < slots.len() {
+                        slots[i] = data;
+                    }
+                }
+            }
         }
         let _ = std::fs::remove_dir_all(&tmp);
+        let out: Vec<ThumbItem> = valid
+            .iter()
+            .zip(slots.into_iter())
+            .map(|(&idx, data)| ThumbItem { index: idx, data })
+            .collect();
         Ok(out)
     })
     .await
@@ -1232,6 +1390,12 @@ async fn image_thumbnails(
         }
     }
     res
+}
+
+/// 按扩展名（"__dir__" 表示文件夹，空串表示无扩展名）取 Windows 系统文件类型图标（PNG data URL）
+#[tauri::command]
+fn file_icons(keys: Vec<String>) -> HashMap<String, String> {
+    sysicons::icons_for(&keys)
 }
 
 #[tauri::command]
@@ -1371,6 +1535,48 @@ fn comment_set(path: String, comment: String) -> Result<(), String> {
     history::set_comment(&path, &comment)
 }
 
+/// 把注释写入 zip 压缩包本身（WinRAR / 7-Zip 等也能看到），并重新打开刷新状态
+#[tauri::command]
+fn archive_comment_set(
+    state: State<'_, AppState>,
+    path: String,
+    comment: String,
+) -> Result<ArchiveInfo, String> {
+    let p = PathBuf::from(path.trim());
+    if p.as_os_str().is_empty() || !p.is_file() {
+        return Err("压缩包不存在".into());
+    }
+    let pw = {
+        let mut g = state.archive.lock().unwrap();
+        let ar = g.as_ref().ok_or_else(|| "没有打开的压缩包".to_string())?;
+        if !same_path(&ar.path, &p) {
+            return Err("压缩包已切换，请重新打开后再试".into());
+        }
+        let pw = ar.password().map(|s| s.to_string());
+        // 先释放旧句柄，避免替换文件时被占用
+        *g = None;
+        pw
+    };
+    if let Ok(mut c) = state.thumb_arch.lock() {
+        *c = None;
+    }
+    if let Err(e) = sevenz::set_zip_comment(&p, &comment) {
+        restore_archive(&state, &p, pw.as_deref());
+        return Err(e);
+    }
+    match sevenz::open_with_password(&p, pw.as_deref()) {
+        Ok(a) => {
+            let info = a.info();
+            *state.archive.lock().unwrap() = Some(a);
+            Ok(info)
+        }
+        Err(e) => {
+            restore_archive(&state, &p, pw.as_deref());
+            Err(format!("注释已写入，但重新打开压缩包失败：{}", e))
+        }
+    }
+}
+
 /* ---------------- 另存为 / 删除压缩包 ---------------- */
 
 #[tauri::command]
@@ -1425,6 +1631,10 @@ fn delete_archive(state: State<AppState>) -> Result<String, String> {
         .unwrap()
         .take()
         .ok_or_else(|| "没有打开的压缩包".to_string())?;
+    if let Err(e) = reject_split_archive(&archive) {
+        *state.archive.lock().unwrap() = Some(archive);
+        return Err(e);
+    }
     let path = archive.path.clone();
     let pw = archive.password().map(|s| s.to_string());
     drop(archive);
@@ -1492,7 +1702,7 @@ async fn archive_rename(
             return Ok(ar.info());
         }
         let target_lower = target_norm.to_lowercase();
-        for e in &ar.entries {
+        for e in ar.entries.iter() {
             if e.path == old_norm || e.path.starts_with(&old_prefix) {
                 continue;
             }
@@ -1845,7 +2055,7 @@ async fn repair_archive(
             let mut recovered = 0usize;
             let mut failed = 0usize;
             let mut failed_sample: Vec<String> = Vec::new();
-            for e in &src.entries {
+            for e in src.entries.iter() {
                 if cancel.load(Ordering::Relaxed) {
                     return Err("已取消".into());
                 }
@@ -1902,6 +2112,7 @@ async fn repair_archive(
                 fmt_id,
                 lvl,
                 pw.as_deref(),
+                0,
                 cancel,
                 move |done, total, cur, out_bytes, force| {
                     let _ = app3.emit(
@@ -2007,6 +2218,24 @@ fn ping() -> String {
     "pong".into()
 }
 
+/// 共享设置镜像：多个实例各自拥有独立 WebView2 数据目录（localStorage 不互通），
+/// 由 Rust 侧在 app_data_dir 保存一份设置 JSON，新实例首次启动时读取沿用主题等偏好。
+#[tauri::command]
+fn settings_mirror_load(app: AppHandle) -> Option<String> {
+    let dir = app.path().app_data_dir().ok()?;
+    std::fs::read_to_string(dir.join("shared-settings.json")).ok()
+}
+
+#[tauri::command]
+fn settings_mirror_save(app: AppHandle, json: String) -> Result<(), String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let tmp = dir.join("shared-settings.json.tmp");
+    std::fs::write(&tmp, json).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, dir.join("shared-settings.json")).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 fn parse_launch_args() -> Option<LaunchAction> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() {
@@ -2021,6 +2250,7 @@ fn parse_launch_args() -> Option<LaunchAction> {
             "--extract" => action = "extract".into(),
             "--extract-here" => action = "extract-here".into(),
             "--extract-to" => action = "extract-to".into(),
+            "--extract-smart" => action = "extract-smart".into(),
             "--quick7z" => action = "quick7z".into(),
             "--quickzip" => action = "quickzip".into(),
             _ => paths.push(a),
@@ -2044,6 +2274,27 @@ fn cleanup_install_leftovers() {
             let _ = std::fs::remove_file(ent.path());
         }
     }
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    #[link_name = "CreateMutexW"]
+    fn bz_create_mutex_w(attrs: *const c_void, initial_owner: i32, name: *const u16) -> usize;
+    #[link_name = "GetLastError"]
+    fn bz_get_last_error() -> u32;
+}
+
+/// 是否已有另一个实例占用默认 WebView2 用户数据目录（Windows 不允许两个进程共享同一目录，
+/// 否则第二个实例创建 WebView2 失败直接退出，表现为“已打开程序时双击压缩包没反应”）。
+/// 命名互斥体句柄故意不关闭：随进程退出由系统回收，期间作为“主实例存在”的标记。
+fn another_instance_running() -> bool {
+    const ERROR_ALREADY_EXISTS: u32 = 183;
+    let name: Vec<u16> = "Local\\BunnyZip.WebView2.DefaultDataDir\0".encode_utf16().collect();
+    let handle = unsafe { bz_create_mutex_w(std::ptr::null(), 0, name.as_ptr()) };
+    if handle == 0 {
+        return false;
+    }
+    unsafe { bz_get_last_error() == ERROR_ALREADY_EXISTS }
 }
 
 fn main() {
@@ -2090,12 +2341,35 @@ fn main() {
     // 右键「解压到 / 解压到当前 / 快速压缩」直接进入进度小窗，主窗口一开始就不显示（避免启动时主窗一闪）
     let start_hidden = matches!(
         launch.as_ref().map(|l| l.action.as_str()),
-        Some("extract-here") | Some("extract-to") | Some("quick7z") | Some("quickzip")
+        Some("extract-here") | Some("extract-to") | Some("extract-smart") | Some("quick7z") | Some("quickzip")
     );
-    tauri::Builder::default()
+    // 多实例：第一个实例用默认 WebView2 数据目录；已有实例运行时，新实例改用独立数据目录
+    let mut context = tauri::generate_context!();
+    let mut instance_dirs: Vec<PathBuf> = Vec::new();
+    if another_instance_running() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let rel = format!("BunnyZip/instances/{}-{}", std::process::id(), stamp);
+        for w in context.config_mut().app.windows.iter_mut() {
+            w.data_directory = Some(PathBuf::from(&rel));
+        }
+        // 退出时清理本实例专属的 WebView2 数据目录（相对路径由 Tauri 解析为 local_dir/<label>/<rel>）
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            for label in ["main", "progress"] {
+                instance_dirs.push(PathBuf::from(&local).join(label).join(&rel));
+            }
+        }
+    }
+    let run_res = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
             archive: Mutex::new(None),
+            thumb_arch: Arc::new(Mutex::new(None)),
+            open_arch: Arc::new(Mutex::new(None)),
+            bg_open_arch: Arc::new(Mutex::new(None)),
+            open_bg_cancel: Mutex::new(None),
             cancel: Mutex::new(None),
             launch: Mutex::new(launch),
             progress_init: Mutex::new(None),
@@ -2120,6 +2394,10 @@ fn main() {
             }
         })
         .setup(move |app| {
+            sevenz::cleanup_volume_cache();
+            if let Some(m) = app.get_webview_window("main") {
+                native_drop::init(&m);
+            }
             if !start_hidden {
                 if let Some(m) = app.get_webview_window("main") {
                     let _ = m.show();
@@ -2130,6 +2408,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             ping,
+            settings_mirror_load,
+            settings_mirror_save,
             open_archive,
             extract_all,
             extract_selected,
@@ -2147,6 +2427,7 @@ fn main() {
             set_context_menu,
             file_assoc_status,
             set_file_assoc,
+            file_icons,
             file_assoc_list,
             set_file_assoc_selected,
             image_thumbnails,
@@ -2166,6 +2447,7 @@ fn main() {
             recent_clear,
             comment_get,
             comment_set,
+            archive_comment_set,
             save_archive_as,
             delete_archive,
             archive_rename,
@@ -2177,6 +2459,16 @@ fn main() {
             install_update,
             open_external
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .run(context);
+    for d in &instance_dirs {
+        for _ in 0..8 {
+            if std::fs::remove_dir_all(d).is_ok() || !d.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+    }
+    if let Err(e) = run_res {
+        panic!("error while running tauri application: {e}");
+    }
 }

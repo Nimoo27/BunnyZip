@@ -177,12 +177,54 @@ cargo test --release --bin bunnyzip update::tests::compares_versions
   - 前端（`index.html`）：启动 4 秒后 `autoCheckUpdate()` 静默检查；「帮助 → 检查更新」手动检查。发现新版本弹「软件更新」（发布页 / 稍后 / 立即更新，无资产时「前往下载」）；下载中弹「正在更新」进度条（`#updProgBar`/`#updProgText`）；完成后「正在安装更新」；失败弹「更新失败」（发布页 / 关闭 / 重试）。`updBusy` 期间 Esc、点遮罩、点「稍后」都不会关闭弹窗。`initUpdateProgress` 必须用 `window.__TAURI__.event.listen`，不能引用脚本后部才 `const` 的 `invoke`（TDZ 会让整段脚本失效）。
 - **验证**：Rust 单测 `compares_versions` / `installer_names` / `sha256_vectors` 通过；`#[ignore]` 实测 `live_download_redirect_and_hash`（本地 302 + 进度采样 + 错哈希拒绝）、`live_manifest_override_check`、`live_github_check` 通过；前端用 msedge + mock `__TAURI__` 跑通更新弹窗全流程与失败重试、五个菜单真实点击与悬停切换、视图切换 `animationName` 与延迟。注意：本机实测「检查更新」要有可更新版本，仓库必须发布 Release 并上传 `BunnyZip-Setup-x.y.z.exe` 资产。
 
+### 未发布修复（图标白边 / 关于文字 / 启动检查更新 / 压缩包注释 / 分卷入口 / 列表分隔符）
+
+- **图标白边**：图标本身一直是透明底；白圈来自标题栏 `.brand-mark` 的蓝色 `box-shadow` 光晕（浅色主题下泛白）。去掉 `box-shadow` 并改 `object-fit:contain`；关于弹窗图标去掉内联 `object-fit:cover`。
+- **关于文字**：去掉 unRAR 限制条款，改为「界面与交互由 BunnyZip 自主实现，压缩与解压由 7-Zip 的 7z.dll 完成（LGPL-2.1 开源许可）。」
+- **启动检查更新**：`autoCheckUpdate()` 提前到启动后 1.5s，失败每隔 15s 重试（最多 3 次）；更新弹窗补充「自动下载校验并静默覆盖安装后重启，无需手动卸载重装」说明。
+- **压缩包注释**：`sevenz.rs` 通过 `IInArchive::GetArchiveProperty(kpidComment)` 读取内嵌注释 → `ArchiveInfo.comment`；新增 `set_zip_comment`（写入 EOCD 末尾注释，按系统 ANSI 编码以兼容 7z.dll / WinRAR，保留尾部附加数据，临时文件替换）与 `archive_comment_set` 命令；读取时用 `fix_zip_comment` 兼容外部写入的 UTF-8 注释。前端右侧信息面板新增「压缩包注释 / 本机备注」块：有注释直接显示，无注释时可点击添加；zip/jar/apk 写入压缩包本身，其余格式与分卷包保存为本机备注。
+- **分卷入口**：文件菜单新增「打开分卷压缩包（.001）…」「新建分卷压缩文件…」；后者打开新建对话框并预设每卷 100 MB、聚焦高亮「分卷压缩」、显示 `.001` 说明；`.001` 加入 `assoc.rs` 的 `ARCHIVE_EXTS`（ProgID `BunnyZip.001`，图标 `generic.ico`），随文件关联一起注册。
+- **列表 / 网格分隔符**：列分隔线规则限定为 `.filearea:not(.grid) .row .cell:not(:last-child)`；网格视图 `.cell` 重置 `border-right:none; padding-right:0`。
+- **验证**：`cargo test --release -- --skip open_and_extract --skip dbg_hg --skip sysicons --skip live_` 9 项通过（含 `zip_archive_comment_roundtrip`）；msedge + mock 验证注释编辑流程、文件菜单分卷入口、分卷对话框标题/预设与列表/网格截图。
+
+### 未发布修复（第 41 轮：全选 / 注释简化 / 分卷档位 / 面包屑截断 / 侧栏可拖拽 / 禁止选字 / 行内重命名 / 菜单精简 / 主题滑块 / 图标动效 / 表头居中）
+
+- **文件关联全选**：`#assocOverlay` 增加「全选」复选框 `#assocAll`（位于格式列表右上），勾选/取消联动全部格式；列表变化时同步半选（`indeterminate`）状态。
+- **右侧注释区简化**：去掉标题栏的「添加」文字按钮与冗长占位提示；有注释时显示注释正文 + 行尾铅笔图标按钮，无注释时显示「铅笔图标 + 添加注释」的可点击占位；由 `renderInspNote` 动态生成，事件委托在 `#inspNoteBody`。
+- **分卷档位**：`#compVol` 新增「每卷 3 GB」(3072) 与「每卷 5 GB」(5120)。
+- **地址栏长名称省略**：新增 `shortCrumb(text, max)`（中间省略，保留首尾，默认 20 字 / 压缩包名 24 字），应用于 `buildCrumbsHtml` 与 `setCrumbs`；完整名称放入 `title`；CSS 增加 `max-width` + 省略兜底。
+- **目录 / 主区分隔线可拖拽**：`.sidebar` 后新增 `.side-resizer`（0 宽热区，悬停显示蓝色分隔线）；`initSidebarResize` 拖拽改侧栏宽度（148–480px，且至少留 360px 给主区），localStorage 记忆 `bunnyzip.sidewidth.v1`，双击恢复 200px，`body.tree-off` 时隐藏。
+- **非文本不可选中**：`body{ user-select:none }`，仅输入框/文本域与可复制文本（`.insp-note-text`、`.about-note`、`.upd-notes`、`.result-list`、`.pwd-msg`、`.conflict-list`、`.rename-input` 等）允许 `user-select:text`。
+- **行内重命名**：不再弹窗；`startInlineRename` 在选中行 `.cell.name` 内插入 `.rename-input`，自动聚焦并选中主文件名（不含扩展名）；Enter / 失焦提交、Esc 取消、空名提示；IME 组合输入期间不误提交；列表与网格视图均支持；重命名执行逻辑抽为 `doRowRename`。
+- **删除分卷打开入口**：移除文件菜单「打开分卷压缩包（.001）…」及 `openVolumeFile`（`.001` 已在打开对话框过滤与文件关联中，可双击/拖入/打开对话框直接打开）；保留「新建分卷压缩文件…」。
+- **主题分段滑块动画**：`.theme-seg` 增加 `.theme-seg-ind` 绝对定位滑块，选中项变化时 `transform/width` 0.3s 过渡；`updateThemeSegInd` 在 `applyTheme`、打开设置（rAF）与窗口缩放时同步位置。
+- **设置导航**：去掉选中项左侧蓝色竖条（`inset box-shadow`），分类图标加入悬停形变动画（外观旋转、压缩轻弹、系统盾牌轻晃）。
+- **搜索框悬停动效**：标题栏 `.search` 与设置内 `.set-search` 悬停时放大镜旋转放大并变主题蓝，边框 / 背景过渡，`Ctrl K` 键帽轻浮。
+- **表头**：`.table-head` 加高至 `min-height:32px` 并 `align-items:center`（垂直居中），所有 `.th` 文字水平居中（含名称与数值列），去掉底部多余内边距。
+- **验证**：msedge + mock 验证注释空/有内容两种渲染与编辑弹窗、长名称面包屑、F2 行内重命名（列表与网格、Esc/Enter）、侧栏拖拽 +80px、文件关联全选、分卷档位、菜单项移除、主题滑块位置/过渡、表头高度与对齐、`body user-select:none`，无页面错误；截图目视确认版式。
+
+### 未发布修复（第 42 轮：多开 / 拖放根因 / 嵌套打开与切换提速 / 智能解压 / 密码管理器重做 / 浅色 hover / 滚动条 / 进度末行 / 路径栏去提示）
+
+> 版本仍 `1.3.5`（未推送）。已重打本地测试包 `BunnyZip/BunnyZip-Setup-1.3.5-fixes.exe`（约 28.96 MB，含最新 exe、ctxdll 与 1.2.1.0 清单；已发布的 `BunnyZip-Setup-1.3.5.exe` 未覆盖）。`C:\Program Files\BunnyZip` 因普通权限不可写尚未覆盖；当前 Win11 稀疏包已重注册为 `1.2.1.0`，`InstallLocation` 指向仓库 `BunnyZip/shell`、`ExternalLocation` 指向仓库 `BunnyZip`（右键菜单立即使用新版 exe/dll，含「智能解压」；Explorer 若缓存菜单列表需重启资源管理器后生效）。运行安装包装到 `C:\Program Files\BunnyZip` 会由 `--register-menu` 自动把菜单切回安装目录。
+
+- **拖拽打开压缩包修复（根因级）**：实测光标下最顶层是 `Chrome_RenderWidgetHostHWND`（属主为 WebView2 浏览器进程 pid，非主程序），OLE 只在同进程内向上查 `IDropTarget`；wry 一次性 `EnumChildWindows` 早于子窗口 reparent/创建，加上 `SetAllowExternalDrop(false)` 使 Chromium 自己注册的目标失效，最终两边都不收（上游 wry #1639/#1638）。`tauri.conf.json` 给 main 窗口设 `dragDropEnabled:false`；新增 `src-tauri/src/native_drop.rs`：关闭 WebView2 外部拖放后，在主线程 `SetWinEventHook`（CREATE/SHOW/PARENTCHANGE）+ 多次延迟补扫，把自定义 `IDropTarget` 注册到主窗口全部后代 HWND（含跨进程 `Chrome_RenderWidgetHostHWND`）与根窗口（保持强引用，按 HWND 去重），发出与 Tauri `emit_to_webview` 完全一致的 `tauri://drag-enter/over/drop/leave`（`emit_filter` 匹配 Webview/WebviewWindow label=`main`）。支持长路径回退 `SHCreateShellItemArrayFromDataObject`，Drop 用 `DragFinish` 释放 HDROP、其余用 `ReleaseStgMedium`。`Cargo.toml` 新增 Windows 依赖 `windows 0.62`（含 `Win32_Graphics_Gdi`/`Win32_System_Com_StructuredStorage` 等特性）与 `webview2-com 0.39`、`windows-core 0.62`（复用 lock 中已有版本，未升任何依赖版本）。
+- **包内双击文件/图片打开慢（根因级）**：旧逻辑每次 `open_entry` 都重新 `open_with_password`，拉起看图前同步解 3 张图，随后后台对剩余每张图**单独** `extract_flat`（固实包每解一张都从头重解固实块 + 深拷贝整表 `entries`）且不可取消——大量图片形成 O(N²) 解压风暴拖慢下一次双击。现改为：`ExtractInner.entries`/`Archive.entries` 改 `Arc<Vec<Entry>>`（`extract_indices` 不再整表深拷贝）；`AppState` 新增带缓存键（路径+mtime+大小）+密码的 `open_arch`（前台）与 `bg_open_arch`（后台）缓存及 `open_bg_cancel` 取消令牌；图片只解当前这一张立即 `shell_open`，已解过且大小一致的文件直接打开；后台把未落盘邻近图片索引升序排序后用一次 `extract_flat_cancel` 单趟解压（可被下次点击立即取消，互不抢锁）。无界面实测（3191 项 7z）：40 张图预取旧逐张 377ms → 新单趟 68.7ms（5.5x，大固实包差距更大），当前张仅解 1 张。
+- **多层嵌套目录点进去卡**：`renderArchiveDir` 改为单次 `innerHTML` 拼接（新增 `folderRowHtml`，替代每行 `createElement('template')` 解析）；`renderRing` 去掉强制同步回流的 `getBoundingClientRect` 改用 WAAPI `circle.animate` 过渡；`updateInspector` 用 `__stats` 单遍缓存替代多次 `filter` 与 `Math.min(...)` 展开。深层目录 `goToPath`（约 300 行）由 58–73ms 降到约 24–38ms（其中 `updateSelInfo` 从约 21ms 降至 0.3ms）。
+- **密码管理器**：固定尺寸弹窗（空记录与多记录实测宽高完全一致）、列表固定 252px 高、密码列固定 116px 省略、掩码固定 8 圆点；显示/隐藏、复制、删除图标按钮；按用户反馈：行本身 `:hover` 不变色，仅按钮悬停变色——眼睛与复制变 `--accent-2` 蓝，删除变 `#e5484d` 红（淡红底）；**点击弹窗外部或从输入框拖选文字划出去均不关闭**（去掉 `pwMgrOverlay` 的 `overlayCloseOnBackdrop`，只留右上角关闭与 Esc）；副标题精简为一行；密码输入框 `#pwmPassword` 改为 `type="text"` + CSS `-webkit-text-security: disc`（`.pw-shown` 切明文）配合 `data-disc-mask` 自定义眼睛逻辑，绕开 Chromium 对 `type=password` 禁用 IME 的限制，中文输入法候选/Shift 正常；全局与输入框 keydown 加 `isComposing || keyCode===229` 过滤。
+- **压缩进度小窗最后一行**：`CompressInner.emit` 的 `done` 取 `cb_done.max(self.done + self.cur_read).min(total)` 兜底；`progress.html` 新建行按 `st.totalBytes > 0 && !st.indet` 决定是否加 `.unknown`，新增 `syncActiveRow()` 在 `frame`/`updateTexts` 中用真实 `shownPct` 相对进度驱动 `scaleX` 与百分比。真实 Tauri 事件序列验证：最后一行无 `unknown`、动画名 `none`，百分比平滑推进至 100% 后转 `done`。
+- **智能解压**：右键新增独立一级「智能解压」（新 CLSID `7B1E2C4A-...-2F4C6D8A1B08`，`AppxManifest.xml` 升至 `1.2.1.0` 并加 Verb `BunnyZipExtractSmart`，`ctxmenu.rs` `ALL_CLSIDS` 与 legacy verb 同步为 8 项；legacy 单测 `legacy_flat_shape` 通过），前端 `startSmartExtract` 与 CLI `extract-smart` 支持。稀疏包已重注册到 1.2.1.0。
+- **多开**：根因是多进程共用同一 WebView2 用户数据目录导致第二个 WebView2 初始化失败。主实例用命名互斥体 `Local\BunnyZip.WebView2.DefaultDataDir` 检测，已存在实例时给每个窗口独立相对 `data_directory`（退出清理），设置通过 `app_data_dir/shared-settings.json` 镜像共享；前端 `saveSettings` 同步镜像并在启动时读取。Explorer 真实双实例已实测各自打开不同压缩包。
+- **其它**：浅色主题普通工具栏按钮 hover 用 `--tb-hover-bg`（`rgba(15,23,42,.10)`）+ 文字图标 `--tb-hover`（`#0a84ff`），浅色主蓝按钮 hover 加深为 `#0068d6`；全局滚动条统一美化（`--scroll-hover`/`--scroll-active`）；路径栏所有 crumb/divider 去掉 `title` 提示（实测 DOM 中路径栏 `title` 数为 0）；`.001` 加入 `ARCH_RE`。
+- **验证与测试纪律**：`cargo check` 通过；单测（跳过缺少本地夹具的 `open_and_extract` 与联网测试）10 项全过。所有 UI 验证均在后台隐藏测试实例（独立 CDP 端口、窗口移到屏幕外并 `SW_HIDE`，不激活窗口）中通过 CDP `Runtime.evaluate` 与真实 Tauri 事件完成——**测试绝不调用 `SetCursorPos`/`mouse_event`/`SendInput` 或置顶切换用户桌面窗口**。
+
 ## 关键实现备忘
 
 - **独立进度小窗**：`tauri.conf.json` 预声明隐藏窗口 `progress`（`url=progress.html`，560×620，透明无边框置顶，`visible=false`）。`progress_open` 保存 init、隐藏主窗、显示小窗；`progress_finish` 回传结果；`progress_close` 关闭小窗恢复主窗；`progress_show_main` / `progress_resume` 用于中途密码弹窗时切换窗口。不要改成运行命令里动态 `WebviewWindowBuilder::build()`，在 Tauri 2 里会卡死。
 - **进度计算**：7z 的 `SetCompleted` 回调是累计已处理字节数，`sevenz.rs` 里用 `cb_done`（取 max）驱动，避免压缩卡 0%/1%、解压提前 100%。
 - **同名冲突**：`extract_conflicts` 预扫描 + `#conflictOverlay` 弹窗（覆盖 / 保留两者 / 跳过 / 取消）；`Conflict::Rename` 走 `unique_path` 生成 `name (2).ext`。
 - **密码管理器**：`pwmgr.rs` 用 DPAPI（当前用户）加密后写 `%APPDATA%\com.rin75.bunnyzip\passwords.dat`；菜单 `pwmgr` 打开管理弹窗。
-- **文件关联**：ProgID `BunnyZip.zip/.7z/.rar/.iso/.wim` + `BunnyZip.Archive`（其余格式通用），`DefaultIcon` 指向 `<安装目录>\icons\*.ico`；图标由 `assets/icons-src` 的 PNG 用 Pillow 转多尺寸 ICO。
+- **文件关联**：18 个支持的格式（含 `.001` 分卷，图标用 `generic.ico`）各有独立 ProgID（`BunnyZip.<ext>`）与图标（`<安装目录>\icons\<ext>.ico`，`BunnyZip.Archive` 为通用兜底），图标由 `assets/icons-src` 的 PNG 用 Pillow 转多尺寸 ICO（16–256）。
+- **分卷**：压缩时先写同目录隐藏临时文件 `*.bunnypart.<ext>` 再原子改名/切分为 `*.001/.002…`；打开 `.001` 时合并到 `%TEMP%\BunnyZip\volumes\<hash>.<ext>` 缓存后交给 7z.dll（`Archive.path` 仍为原 `.001` 路径），分卷包限制修改类操作。
+- **系统图标**：压缩包内条目图标由 `sysicons.rs`（SHGetFileInfoW + SHGetImageList JUMBO → 128px PNG data URL，进程内缓存）按扩展名动态提供；`file_icons` 命令。
 - **主题**：设置里 `#themeSeg` 分段按钮切换 `light / dark / system`，跟随系统用 `matchMedia('(prefers-color-scheme: dark)')`；进度小窗按 `init.theme` 同步。
 - 更多细节见 `.workbuddy/memory/2026-12-23.md`。

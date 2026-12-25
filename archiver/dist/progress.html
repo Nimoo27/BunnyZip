@@ -24,8 +24,11 @@
     --sep: rgba(255,255,255,.16);
     --hover: rgba(255,255,255,.055);
     --ring-track: #33363e;
+    --scroll: rgba(255,255,255,.18);
+    --scroll-hover: rgba(255,255,255,.32);
+    --scroll-active: rgba(255,255,255,.46);
     --win-border: #3e3f42;
-    --win-shadow: 0 12px 34px rgba(0,0,0,.5), 0 2px 8px rgba(0,0,0,.35);
+    --win-shadow: 0 4px 12px rgba(0,0,0,.46), 0 1px 3px rgba(0,0,0,.32);
   }
   [data-theme="light"]{
     --panel: #ffffff;
@@ -37,10 +40,37 @@
     --sep: rgba(15,23,42,.16);
     --hover: rgba(15,23,42,.045);
     --ring-track: #e3e7ee;
+    --scroll: rgba(15,23,42,.20);
+    --scroll-hover: rgba(15,23,42,.34);
+    --scroll-active: rgba(15,23,42,.48);
     --win-border: #d5d9e2;
-    --win-shadow: 0 12px 34px rgba(30,41,59,.22), 0 2px 8px rgba(30,41,59,.12);
+    --win-shadow: 0 4px 12px rgba(30,41,59,.20), 0 1px 3px rgba(30,41,59,.10);
   }
   *{ box-sizing: border-box; }
+  /* ---------- 滚动条：细圆角滑块、透明轨道，悬停加粗提亮 ---------- */
+  ::-webkit-scrollbar{ width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track{ background: transparent; }
+  ::-webkit-scrollbar-thumb{
+    min-height: 32px;
+    background: var(--scroll);
+    border-radius: 99px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover{
+    background: var(--scroll-hover);
+    border-width: 2px;
+    border-color: transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:active{
+    background: var(--scroll-active);
+    border-width: 2px;
+    border-color: transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-corner{ background: transparent; }
+  ::-webkit-scrollbar-button{ display: none; width: 0; height: 0; }
   html,body{ width: 100%; height: 100%; background: transparent; touch-action: none; }
   body{
     margin: 0;
@@ -51,7 +81,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 18px;
+    padding: 16px;
     user-select: none;
     -webkit-user-select: none;
   }
@@ -180,9 +210,6 @@
     border-radius: 10px; padding: 4px;
     cursor: default;
   }
-  .prog-files::-webkit-scrollbar{ width: 6px; }
-  .prog-files::-webkit-scrollbar-thumb{ background: var(--ring-track); border-radius: 99px; }
-  .prog-files::-webkit-scrollbar-thumb:hover{ background: var(--text-3); }
   .prog-files:empty{ display:none; }
   .frow{
     flex-shrink: 0;
@@ -473,8 +500,9 @@
     }
     st.curFile = name;
     const stickBottom = el.files.scrollHeight - el.files.scrollTop - el.files.clientHeight < 44;
+    const known = st.totalBytes > 0 && !st.indet;
     const row = document.createElement('div');
-    row.className = 'frow active unknown';
+    row.className = 'frow active' + (known ? '' : ' unknown');
     row.innerHTML =
       '<span class="fstat">' + STAT_ACTIVE + '</span>' +
       '<div class="fmain">' +
@@ -482,7 +510,7 @@
         '<div class="fbar"><i></i></div>' +
       '</div>';
     row.querySelector('.fname').textContent = name;
-    const o = { el: row, stat: row.querySelector('.fstat'), pct: row.querySelector('.fpct'), bar: row.querySelector('.fbar i'), state: 'active' };
+    const o = { el: row, stat: row.querySelector('.fstat'), pct: row.querySelector('.fpct'), bar: row.querySelector('.fbar i'), state: 'active', startPct: known ? st.targetPct : 0 };
     st.rows.push(o);
     el.files.appendChild(row);
     while (st.rows.length > MAX_ROWS){
@@ -491,6 +519,30 @@
     }
     // 文件不少时列表可滚动，并自动跟随最新处理的文件
     if (stickBottom) requestAnimationFrame(() => { el.files.scrollTop = el.files.scrollHeight; });
+  }
+  // 当前文件行：总进度已知时用真实百分比驱动进度条（不再一直循环不确定动画），未知时才保留循环动画
+  function syncActiveRow(){
+    const r = st.rows[st.rows.length - 1];
+    if (!r || r.state !== 'active') return;
+    const known = st.totalBytes > 0 && !st.indet;
+    if (!known){
+      if (!r.el.classList.contains('unknown')){
+        r.el.classList.add('unknown');
+        r.bar.style.transform = '';
+        r.pct.textContent = '0%';
+      }
+      return;
+    }
+    if (r.el.classList.contains('unknown')){
+      r.el.classList.remove('unknown');
+      r.startPct = Math.min(st.targetPct, 99.9);
+      r.bar.style.transform = 'scaleX(0)';
+    }
+    const span = Math.max(100 - r.startPct, 0.0001);
+    const rel = clamp((st.shownPct - r.startPct) / span * 100, 0, 100);
+    r.bar.style.transform = 'scaleX(' + (rel / 100).toFixed(4) + ')';
+    const txt = Math.floor(rel) + '%';
+    if (r.pct.textContent !== txt) r.pct.textContent = txt;
   }
   function updateTexts(){
     if (!st.done){
@@ -544,6 +596,7 @@
     } else {
       el.fill.style.transform = 'scaleX(' + (st.shownPct / 100).toFixed(4) + ')';
     }
+    syncActiveRow();
     const idle = performance.now() - st.lastEventT;
     if (st.lastEventT && idle > 420) st.rate += (0 - st.rate) * (1 - Math.exp(-dt * 3.5));
     if (st.rate < 0.01) st.rate = 0;

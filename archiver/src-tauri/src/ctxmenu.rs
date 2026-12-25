@@ -64,8 +64,8 @@ const BG_FLAT_VERBS: &[(&str, &str, &str)] = &[
     ("BunnyZipBgCompress", "添加到压缩包…", "--compress"),
 ];
 
-/// 与 ctxdll 中 7 个 IExplorerCommand 类保持一致（每个一级菜单项一个 CLSID）
-const ALL_CLSIDS: [&str; 7] = [
+/// 与 ctxdll 中 8 个 IExplorerCommand 类保持一致（每个一级菜单项一个 CLSID）
+const ALL_CLSIDS: [&str; 8] = [
     "{7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B01}",
     "{7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B02}",
     "{7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B03}",
@@ -73,6 +73,7 @@ const ALL_CLSIDS: [&str; 7] = [
     "{7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B05}",
     "{7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B06}",
     "{7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B07}",
+    "{7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B08}",
 ];
 
 #[derive(Serialize, Clone)]
@@ -287,6 +288,7 @@ fn remove_legacy_keys() {
             "BunnyZipOpen",
             "BunnyZipExtractHere",
             "BunnyZipExtractTo",
+            "BunnyZipExtractSmart",
         ] {
             delete_key(&ext_key(ext, verb));
         }
@@ -329,6 +331,7 @@ fn write_legacy(exe: &str, icon: &str) -> Result<(), String> {
             ("BunnyZipOpen", "用 BunnyZip 打开", "--open"),
             ("BunnyZipExtractHere", "解压到当前文件夹", "--extract-here"),
             ("BunnyZipExtractTo", "解压到同名文件夹", "--extract-to"),
+            ("BunnyZipExtractSmart", "智能解压", "--extract-smart"),
         ] {
             let key = ext_key(ext, verb);
             write_key(&key, Some(label), &[("Icon", icon)])?;

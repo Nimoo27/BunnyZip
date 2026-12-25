@@ -63,6 +63,7 @@ const IID_IARCHIVE_OPEN_CALLBACK: Guid = iid_7zip(0x06, 0x10);
 extern "system" {
     fn LoadLibraryW(name: *const u16) -> *mut c_void;
     fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+    fn SetFileAttributesW(name: *const u16, attrs: u32) -> i32;
 }
 
 #[link(name = "oleaut32")]
@@ -422,6 +423,20 @@ unsafe fn prop_str(obj: *mut c_void, index: u32, prop: u32) -> String {
     }
 }
 
+/// 读取压缩包级属性字符串（如 kpidComment 归档注释）
+unsafe fn archive_prop_str(obj: *mut c_void, prop: u32) -> String {
+    let v = vtbl::<IInArchiveVtbl>(obj);
+    let mut pv = PropVariant::empty();
+    if (v.get_archive_property)(obj, prop, &mut pv) < 0 {
+        return String::new();
+    }
+    if pv.vt == VT_BSTR {
+        bstr_to_string(pv.data as *mut u16)
+    } else {
+        String::new()
+    }
+}
+
 unsafe fn prop_u64(obj: *mut c_void, index: u32, prop: u32) -> u64 {
     let v = vtbl::<IInArchiveVtbl>(obj);
     let mut pv = PropVariant::empty();
@@ -632,7 +647,7 @@ struct IExtractCbVtbl {
 type ProgressFn = Box<dyn Fn(u64, u64, Option<&str>, bool) + Send>;
 
 struct ExtractInner {
-    entries: Vec<Entry>,
+    entries: Arc<Vec<Entry>>,
     out_dir: PathBuf,
     /// 指定时按该映射把条目平铺成 out_dir 下的文件名（预览图片用），不再保留目录结构
     flat: Option<HashMap<u32, String>>,
@@ -918,6 +933,10 @@ pub struct ArchiveInfo {
     pub total_size: u64,
     pub packed_size: u64,
     pub encrypted: bool,
+    /// 压缩包内嵌注释（zip 等格式支持；多数压缩包为空）
+    pub comment: String,
+    /// 分卷数；0 表示普通单文件压缩包
+    pub volumes: usize,
 }
 
 /// 解压时目标文件已存在时的处理方式
@@ -952,8 +971,12 @@ fn unique_path(path: &Path) -> PathBuf {
 pub struct Archive {
     obj: *mut c_void,
     pub format_id: u8,
-    pub entries: Vec<Entry>,
+    pub entries: Arc<Vec<Entry>>,
     pub path: PathBuf,
+    /// 分卷压缩包的卷数；0 表示普通单文件压缩包
+    pub volume_count: usize,
+    /// 压缩包内嵌注释（zip 等格式支持）
+    pub comment: String,
     password: Option<String>,
 }
 
@@ -1021,8 +1044,308 @@ pub fn open(path: &Path) -> Result<Archive, String> {
     open_with_password(path, None)
 }
 
-/// 打开压缩包；密码用于加密头的压缩包（如勾选“加密文件名”的 7z）
+/// 是否为分卷压缩包的起始卷（xxx.001）
+pub fn is_volume_start(path: &Path) -> bool {
+    match path.file_name().and_then(|s| s.to_str()) {
+        Some(n) => {
+            let l = n.to_ascii_lowercase();
+            l.len() > 4 && l.ends_with(".001")
+        }
+        None => false,
+    }
+}
+
+/// xxx.7z.001 → xxx.7z
+fn volume_base(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    if name.len() > 4 {
+        path.with_file_name(&name[..name.len() - 4])
+    } else {
+        path.to_path_buf()
+    }
+}
+
+fn volume_member(base: &Path, idx: u32) -> PathBuf {
+    let name = base
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "archive".into());
+    base.with_file_name(format!("{}.{:03}", name, idx))
+}
+
+/// 列出从 xxx.001 开始的连续分卷；发现缺卷时给出明确错误
+fn volume_parts(start: &Path) -> Result<Vec<PathBuf>, String> {
+    let base = volume_base(start);
+    if !volume_member(&base, 1).exists() {
+        return Err("找不到分卷压缩包的起始分卷（.001）".into());
+    }
+    let mut parts = Vec::new();
+    for i in 1..=9999u32 {
+        let p = volume_member(&base, i);
+        if p.exists() {
+            parts.push(p);
+        } else if i > 1 {
+            break;
+        }
+    }
+    // 检查是否缺中间某卷（后面的卷存在但前面缺号）
+    let missing = parts.len() + 1;
+    for j in (missing + 1)..=(missing + 32).min(9999) {
+        if volume_member(&base, j as u32).exists() {
+            return Err(format!(
+                "分卷不完整：缺少第 {} 卷（{}）",
+                missing,
+                volume_member(&base, missing as u32).display()
+            ));
+        }
+    }
+    Ok(parts)
+}
+
+/// 把所有分卷按顺序合并到临时目录中的整包（同一组卷只合并一次，之后复用）
+pub fn merge_volumes_cached(start: &Path) -> Result<(PathBuf, u64, usize), String> {
+    let parts = volume_parts(start)?;
+    let mut total = 0u64;
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut mix = |bytes: &[u8]| {
+        for &b in bytes {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    mix(start.to_string_lossy().to_lowercase().as_bytes());
+    for p in &parts {
+        let md = fs::metadata(p).map_err(|e| format!("无法读取分卷 {}：{}", p.display(), e))?;
+        total += md.len();
+        mix(&md.len().to_le_bytes());
+        let mt = md
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        mix(&mt.to_le_bytes());
+    }
+    let dir = std::env::temp_dir().join("BunnyZip").join("volumes");
+    fs::create_dir_all(&dir).map_err(|e| format!("无法创建临时目录：{}", e))?;
+    let base = volume_base(start);
+    let ext = base
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .filter(|e| !e.is_empty() && e.len() <= 8 && e.chars().all(|c| c.is_ascii_alphanumeric()))
+        .unwrap_or_else(|| "bin".into());
+    let merged = dir.join(format!("{:016x}.{}", h, ext));
+    if let Ok(md) = fs::metadata(&merged) {
+        if md.len() == total && total > 0 {
+            return Ok((merged, total, parts.len()));
+        }
+    }
+    let part_tmp = dir.join(format!("{:016x}.part", h));
+    let write_res = (|| -> Result<(), String> {
+        let mut out = File::create(&part_tmp).map_err(|e| format!("无法写入临时合并文件：{}", e))?;
+        let mut buf = vec![0u8; 1 << 20];
+        for p in &parts {
+            let mut f = File::open(p).map_err(|e| format!("无法读取分卷 {}：{}", p.display(), e))?;
+            loop {
+                let n = f.read(&mut buf).map_err(|e| format!("读取分卷失败：{}", e))?;
+                if n == 0 {
+                    break;
+                }
+                out.write_all(&buf[..n]).map_err(|e| format!("写入临时合并文件失败：{}", e))?;
+            }
+        }
+        let _ = out.flush();
+        Ok(())
+    })();
+    if let Err(e) = write_res {
+        let _ = fs::remove_file(&part_tmp);
+        return Err(e);
+    }
+    if fs::rename(&part_tmp, &merged).is_err() {
+        let _ = fs::copy(&part_tmp, &merged);
+        let _ = fs::remove_file(&part_tmp);
+    }
+    Ok((merged, total, parts.len()))
+}
+
+/// 清理超过 1 天的分卷合并临时文件
+pub fn cleanup_volume_cache() {
+    let dir = std::env::temp_dir().join("BunnyZip").join("volumes");
+    let Ok(rd) = fs::read_dir(&dir) else { return };
+    let now = std::time::SystemTime::now();
+    for ent in rd.flatten() {
+        let p = ent.path();
+        if let Ok(md) = ent.metadata() {
+            if let Ok(modified) = md.modified() {
+                if now.duration_since(modified).map(|d| d.as_secs() > 86400).unwrap_or(false) {
+                    let _ = fs::remove_file(&p);
+                }
+            }
+        }
+    }
+}
+
+/// 打开压缩包；密码用于加密头的压缩包（如勾选“加密文件名”的 7z）。
+/// 分卷压缩包（xxx.001）会自动合并到临时目录后打开，Archive.path 仍保留原始 .001 路径。
 pub fn open_with_password(path: &Path, password: Option<&str>) -> Result<Archive, String> {
+    if is_volume_start(path) {
+        let (merged, _total, count) = merge_volumes_cached(path)?;
+        let mut arch = open_single(&merged, password)?;
+        arch.path = path.to_path_buf();
+        arch.volume_count = count;
+        return Ok(arch);
+    }
+    open_single(path, password)
+}
+
+/// 写入/清除 zip 压缩包的归档注释（修改 EOCD 末尾的 comment 字段，不改动任何文件数据）。
+/// 写入为 UTF-8 字节；超过 65535 字节会被拒绝。仅支持普通 zip（含 jar/apk 等 zip 容器），分卷包不支持。
+pub fn set_zip_comment(path: &Path, comment: &str) -> Result<(), String> {
+    if is_volume_start(path) {
+        return Err("分卷压缩包暂不支持写入注释".into());
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !matches!(ext.as_str(), "zip" | "jar" | "apk") {
+        return Err("只有 zip 格式支持写入压缩包注释".into());
+    }
+    let data = fs::read(path).map_err(|e| format!("无法读取压缩包：{}", e))?;
+    if data.len() < 22 {
+        return Err("不是有效的 zip 压缩包".into());
+    }
+    let eocd = find_zip_eocd(&data).ok_or_else(|| "未找到 zip 结束记录，可能不是标准 zip 压缩包".to_string())?;
+    let bytes = encode_ansi(comment)?;
+    if bytes.len() > 65535 {
+        return Err("注释过长（最多 65535 字节）".into());
+    }
+    let old_len = u16::from_le_bytes([data[eocd + 20], data[eocd + 21]]) as usize;
+    let mut out = Vec::with_capacity(eocd + 22 + bytes.len());
+    out.extend_from_slice(&data[..eocd + 20]);
+    out.extend_from_slice(&(bytes.len() as u16).to_le_bytes());
+    out.extend_from_slice(&bytes);
+    // 保留 EOCD 注释之后可能存在的附加数据（例如数字签名、对齐填充）
+    let tail = eocd + 22 + old_len;
+    if tail < data.len() {
+        out.extend_from_slice(&data[tail..]);
+    }
+    let fname = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| "压缩包路径无效".to_string())?;
+    let tmp = path.with_file_name(format!(".{}.bunnycmt.tmp", fname));
+    fs::write(&tmp, &out).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("无法写入压缩包：{}", e)
+    })?;
+    if fs::rename(&tmp, path).is_err() {
+        if let Err(e) = fs::copy(&tmp, path) {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("无法替换压缩包：{}", e));
+        }
+        let _ = fs::remove_file(&tmp);
+    }
+    Ok(())
+}
+
+/// 把注释编码为系统 ANSI 代码页（中文 Windows 为 GBK）：zip 归档注释没有编码标记，
+/// 7z.dll / WinRAR 都按系统 ANSI 解读，这样写才能被它们正确显示。
+#[cfg(windows)]
+fn encode_ansi(s: &str) -> Result<Vec<u8>, String> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn WideCharToMultiByte(
+            cp: u32,
+            flags: u32,
+            wide: *const u16,
+            cch_wide: i32,
+            out: *mut u8,
+            cb_out: i32,
+            def: *const u8,
+            used_default: *mut i32,
+        ) -> i32;
+    }
+    if s.is_empty() {
+        return Ok(Vec::new());
+    }
+    let w: Vec<u16> = s.encode_utf16().collect();
+    let need = unsafe {
+        WideCharToMultiByte(0, 0, w.as_ptr(), w.len() as i32, std::ptr::null_mut(), 0, std::ptr::null(), std::ptr::null_mut())
+    };
+    if need <= 0 {
+        return Err("注释编码转换失败".into());
+    }
+    let mut buf = vec![0u8; need as usize];
+    let mut used: i32 = 0;
+    let n = unsafe {
+        WideCharToMultiByte(0, 0x400, w.as_ptr(), w.len() as i32, buf.as_mut_ptr(), need, std::ptr::null(), &mut used)
+    };
+    if n <= 0 {
+        return Err("注释编码转换失败".into());
+    }
+    if used != 0 {
+        return Err("注释包含当前系统编码无法表示的字符（如表情符号），请删除后重试".into());
+    }
+    buf.truncate(n as usize);
+    Ok(buf)
+}
+
+#[cfg(not(windows))]
+fn encode_ansi(s: &str) -> Result<Vec<u8>, String> {
+    Ok(s.as_bytes().to_vec())
+}
+
+/// 7z.dll 按系统 ANSI 解码 zip 注释；若注释实际是 UTF-8（其他工具写入），
+/// 还原成 ANSI 字节后若能按 UTF-8 正常解码，则采用 UTF-8 结果。
+fn fix_zip_comment(s: String) -> String {
+    if s.is_ascii() {
+        return s;
+    }
+    if let Ok(bytes) = encode_ansi(&s) {
+        if let Ok(u) = std::str::from_utf8(&bytes) {
+            if u != s && u.chars().any(|c| !c.is_ascii()) {
+                return u.to_string();
+            }
+        }
+    }
+    s
+}
+
+/// 从文件尾部向前查找 zip 的 EOCD（PK\x05\x06），返回其偏移
+fn find_zip_eocd(data: &[u8]) -> Option<usize> {
+    if data.len() < 22 {
+        return None;
+    }
+    let min = data.len().saturating_sub(65557);
+    let mut i = data.len() - 22;
+    loop {
+        if &data[i..i + 4] == b"PK\x05\x06" {
+            let clen = u16::from_le_bytes([data[i + 20], data[i + 21]]) as usize;
+            if i + 22 + clen == data.len() {
+                return Some(i);
+            }
+        }
+        if i == min {
+            break;
+        }
+        i -= 1;
+    }
+    None
+}
+
+fn open_single(path: &Path, password: Option<&str>) -> Result<Archive, String> {
+    if !path.exists() {
+        return Err("文件不存在或仍在生成中，请等待压缩完成后再打开".into());
+    }
+    if fs::metadata(path).map(|m| m.is_file() && m.len() == 0).unwrap_or(false) {
+        return Err("文件为空或仍在压缩中，请等待压缩完成后再打开".into());
+    }
     let dll = dll_handle()?;
     let _ = dll;
     let file = File::open(path).map_err(|e| format!("无法打开文件：{}", e))?;
@@ -1127,11 +1450,14 @@ pub fn open_with_password(path: &Path, password: Option<&str>) -> Result<Archive
                     });
                 }
             }
+            let comment = fix_zip_comment(unsafe { archive_prop_str(obj, KPID_COMMENT) });
             return Ok(Archive {
                 obj,
                 format_id: id,
-                entries,
+                entries: Arc::new(entries),
                 path: path.to_path_buf(),
+                volume_count: 0,
+                comment,
                 password: pw,
             });
         } else {
@@ -1179,10 +1505,12 @@ impl Archive {
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_default(),
             format: self.format_name().to_string(),
-            entries: self.entries.clone(),
+            entries: (*self.entries).clone(),
             total_size,
             packed_size,
             encrypted,
+            comment: self.comment.clone(),
+            volumes: self.volume_count,
         }
     }
 
@@ -1250,10 +1578,25 @@ impl Archive {
     where
         F: Fn(u64, u64, Option<&str>, bool) + Send + 'static,
     {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        self.extract_flat_cancel(indices, out_dir, names, cancelled, progress)
+    }
+
+    /// 平铺解压指定条目，外部可传入取消标记（打开图片时后台预取邻近图片可被下一次点击取消）
+    pub fn extract_flat_cancel<F>(
+        &self,
+        indices: &[u32],
+        out_dir: &Path,
+        names: &HashMap<u32, String>,
+        cancelled: Arc<AtomicBool>,
+        progress: F,
+    ) -> Result<(), String>
+    where
+        F: Fn(u64, u64, Option<&str>, bool) + Send + 'static,
+    {
         if indices.is_empty() {
             return Ok(());
         }
-        let cancelled = Arc::new(AtomicBool::new(false));
         self.extract_indices(Some(indices), Some(names.clone()), out_dir, false, Conflict::Overwrite, cancelled, progress)
             .map(|_| ())
     }
@@ -1448,7 +1791,12 @@ impl CompressInner {
             return;
         }
         self.last_emit = Instant::now();
-        let done = if self.cb_done > 0 { self.cb_done } else { self.done + self.cur_read }.min(self.total.max(1));
+        // 7z 的 SetCompleted 在大块/固实压缩尾部可能滞后甚至长时间不回调；
+        // 读取字节数是已完成文件的字节 + 当前文件已读字节，作为下限兜底，避免进度停住
+        let done = self
+            .cb_done
+            .max(self.done + self.cur_read)
+            .min(self.total.max(1));
         let cur = self
             .cur_index
             .and_then(|i| self.items.get(i as usize))
@@ -1939,12 +2287,108 @@ pub struct CompressStats {
     pub items: usize,
 }
 
+/// 压缩输出先写到同目录隐藏临时文件（保留原扩展名，7z.dll 的 zip 处理器依赖扩展名），
+/// 完成后再原子改名到目标路径，避免压缩过程中出现可被外部打开的残缺压缩包。
+fn compress_tmp_path(out_path: &Path) -> PathBuf {
+    let name = out_path
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "archive".into());
+    match name.rsplit_once('.') {
+        Some((base, ext)) if !base.is_empty() && !ext.is_empty() => {
+            out_path.with_file_name(format!("{}.bunnypart.{}", base, ext))
+        }
+        _ => out_path.with_file_name(format!("{}.bunnypart", name)),
+    }
+}
+
+#[cfg(windows)]
+fn create_hidden_out(p: &Path) -> std::io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .custom_flags(FILE_ATTRIBUTE_HIDDEN)
+        .open(p)
+}
+
+#[cfg(not(windows))]
+fn create_hidden_out(p: &Path) -> std::io::Result<File> {
+    File::create(p)
+}
+
+fn clear_hidden(p: &Path) {
+    #[cfg(windows)]
+    unsafe {
+        use std::os::windows::ffi::OsStrExt;
+        let w: Vec<u16> = p.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        SetFileAttributesW(w.as_ptr(), 0x80);
+    }
+    #[cfg(not(windows))]
+    let _ = p;
+}
+
+/// 把已完成的临时压缩包按 vol_size 切成 out_path.001、out_path.002 …；返回第一个分卷路径
+fn split_to_volumes(src: &Path, out_path: &Path, vol_size: u64) -> Result<PathBuf, String> {
+    if vol_size == 0 {
+        return Err("分卷大小无效".into());
+    }
+    let mut input = File::open(src).map_err(|e| format!("无法读取临时压缩包：{}", e))?;
+    let total = input.metadata().map(|m| m.len()).unwrap_or(0);
+    // 清理旧分卷（同名 .001、.002 …）
+    for i in 1..=999u32 {
+        let p = volume_member(out_path, i);
+        if p.exists() {
+            let _ = fs::remove_file(&p);
+        } else if i > 1 {
+            break;
+        }
+    }
+    let res = (|| -> Result<PathBuf, String> {
+        let mut buf = vec![0u8; 1 << 20];
+        let mut written_total = 0u64;
+        let mut idx = 1u32;
+        let mut first: Option<PathBuf> = None;
+        while written_total < total.max(1) {
+            let part_path = volume_member(out_path, idx);
+            let mut out = File::create(&part_path).map_err(|e| format!("无法创建分卷 {}：{}", part_path.display(), e))?;
+            let mut remain = vol_size.min(total - written_total);
+            while remain > 0 {
+                let to_read = remain.min(buf.len() as u64) as usize;
+                let n = input.read(&mut buf[..to_read]).map_err(|e| format!("读取临时压缩包失败：{}", e))?;
+                if n == 0 {
+                    break;
+                }
+                out.write_all(&buf[..n]).map_err(|e| format!("写入分卷失败：{}", e))?;
+                remain -= n as u64;
+                written_total += n as u64;
+            }
+            let _ = out.flush();
+            if first.is_none() {
+                first = Some(part_path.clone());
+            }
+            idx += 1;
+        }
+        first.ok_or_else(|| "分卷输出失败".to_string())
+    })();
+    if res.is_err() {
+        for i in 1..999u32 {
+            let p = volume_member(out_path, i);
+            if p.exists() { let _ = fs::remove_file(&p); }
+        }
+    }
+    res
+}
+
 pub fn compress<F>(
     sources: &[PathBuf],
     out_path: &Path,
     format_id: u8,
     level: u32,
     password: Option<&str>,
+    vol_size: u64,
     cancelled: Arc<AtomicBool>,
     progress: F,
 ) -> Result<CompressStats, String>
@@ -2001,7 +2445,9 @@ where
             let _ = fs::create_dir_all(parent);
         }
     }
-    let out_file = File::create(out_path).map_err(|e| format!("无法创建输出文件：{}", e))?;
+    let tmp_path = compress_tmp_path(out_path);
+    let _ = fs::remove_file(&tmp_path);
+    let out_file = create_hidden_out(&tmp_path).map_err(|e| format!("无法创建输出文件：{}", e))?;
 
     let cb_ptr = Box::into_raw(Box::new(CompressCallback {
         vtbl: &UPDATE_CB_VTBL,
@@ -2059,7 +2505,7 @@ where
 
     if hr == E_ABORT || cancelled.load(Ordering::Relaxed) {
         drop(inner);
-        let _ = fs::remove_file(out_path);
+        let _ = fs::remove_file(&tmp_path);
         return Err("已取消".into());
     }
     if hr < 0 || !inner.errors.is_empty() {
@@ -2073,9 +2519,36 @@ where
             msg.push('…');
         }
         drop(inner);
-        let _ = fs::remove_file(out_path);
+        let _ = fs::remove_file(&tmp_path);
         return Err(msg);
     }
+    drop(inner);
+    if vol_size > 0 {
+        // 分卷模式：直接从刚完成的临时整包切分出 .001/.002 …，不产生单个整包文件
+        let full_size = fs::metadata(&tmp_path).map(|m| m.len()).unwrap_or(0);
+        let first = match split_to_volumes(&tmp_path, out_path, vol_size) {
+            Ok(p) => p,
+            Err(e) => {
+                let _ = fs::remove_file(&tmp_path);
+                return Err(e);
+            }
+        };
+        let _ = fs::remove_file(&tmp_path);
+        return Ok(CompressStats {
+            out_path: first.to_string_lossy().to_string(),
+            out_size: full_size,
+            in_size: total,
+            items: items.len(),
+        });
+    }
+    if fs::rename(&tmp_path, out_path).is_err() {
+        if let Err(e) = fs::copy(&tmp_path, out_path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(format!("无法写入输出文件：{}", e));
+        }
+        let _ = fs::remove_file(&tmp_path);
+    }
+    clear_hidden(out_path);
     let out_size = fs::metadata(out_path).map(|m| m.len()).unwrap_or(0);
     Ok(CompressStats {
         out_path: out_path.to_string_lossy().to_string(),
@@ -2124,7 +2597,12 @@ impl UpdateInner {
             return;
         }
         self.last_emit = Instant::now();
-        let done = if self.cb_done > 0 { self.cb_done } else { self.done + self.cur_read }.min(self.total.max(1));
+        // 7z 的 SetCompleted 在大块/固实压缩尾部可能滞后甚至长时间不回调；
+        // 读取字节数是已完成文件的字节 + 当前文件已读字节，作为下限兜底，避免进度停住
+        let done = self
+            .cb_done
+            .max(self.done + self.cur_read)
+            .min(self.total.max(1));
         let cur = self
             .cur_index
             .and_then(|i| self.items.get(i as usize))
@@ -2698,7 +3176,7 @@ impl Archive {
 
         let mut items: Vec<UItem> = Vec::new();
         let mut targets: Vec<String> = Vec::new();
-        for e in &self.entries {
+        for e in self.entries.iter() {
             if is_removed(&e.path) || overlaps_new(&e.path) {
                 continue;
             }
@@ -2841,6 +3319,106 @@ mod tests {
     use super::*;
 
     #[test]
+    fn zip_archive_comment_roundtrip() {
+        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../_tmp/comment_test"));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let src = root.join("a.txt");
+        fs::write(&src, "hello comment").unwrap();
+        let zip = root.join("c.zip");
+        compress(
+            &[src.clone()],
+            &zip,
+            1,
+            0,
+            None,
+            0,
+            Arc::new(AtomicBool::new(false)),
+            |_, _, _, _, _| {},
+        )
+        .unwrap();
+        let ar = open(&zip).unwrap();
+        assert_eq!(ar.format_name(), "zip");
+        assert_eq!(ar.info().comment, "");
+        let text = "解压密码：123456\n来源：https://example.com\n第二行中文";
+        set_zip_comment(&zip, text).unwrap();
+        let ar2 = open(&zip).unwrap();
+        let got = ar2.info().comment;
+        println!("zip comment => {:?}", got);
+        assert_eq!(got, text);
+        // 清空注释
+        set_zip_comment(&zip, "").unwrap();
+        let ar3 = open(&zip).unwrap();
+        assert_eq!(ar3.info().comment, "");
+        // 兼容其他软件写入的 ANSI / UTF-8 注释
+        let patch_comment = |bytes: &[u8]| {
+            let data = std::fs::read(&zip).unwrap();
+            let e = find_zip_eocd(&data).unwrap();
+            let mut v = data[..e + 20].to_vec();
+            v.extend_from_slice(&(bytes.len() as u16).to_le_bytes());
+            v.extend_from_slice(bytes);
+            std::fs::write(&zip, v).unwrap();
+        };
+        patch_comment(&encode_ansi("WinRAR 中文注释").unwrap());
+        assert_eq!(open(&zip).unwrap().info().comment, "WinRAR 中文注释");
+        patch_comment("UTF-8 注释".as_bytes());
+        assert_eq!(open(&zip).unwrap().info().comment, "UTF-8 注释");
+        set_zip_comment(&zip, "").unwrap();
+        // 内容仍可解压
+        let out = root.join("out");
+        ar3.extract_all(&out, Arc::new(AtomicBool::new(false)), Conflict::Overwrite, |_, _, _, _| {})
+            .unwrap();
+        assert_eq!(fs::read_to_string(out.join("a.txt")).unwrap(), "hello comment");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn split_volumes_roundtrip() {
+        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../_tmp/vol_test"));
+        let _ = fs::remove_dir_all(&root);
+        let src = root.join("src");
+        fs::create_dir_all(&src).unwrap();
+        // 伪随机数据（基本不可压缩），保证产生多个分卷
+        let mut seed: u32 = 0x1234_5678;
+        for f in 0..3 {
+            let mut data = Vec::with_capacity(40_000);
+            for _ in 0..40_000 {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                data.push((seed >> 24) as u8);
+            }
+            fs::write(src.join(format!("f{}.bin", f)), &data).unwrap();
+        }
+        let sources: Vec<PathBuf> = (0..3).map(|f| src.join(format!("f{}.bin", f))).collect();
+        for (fmt, ext) in [(7u8, "7z"), (1u8, "zip")] {
+            let out = root.join(format!("out/archive.{}", ext));
+            let _ = fs::create_dir_all(out.parent().unwrap());
+            let vol = 30_000u64;
+            let stats = compress(&sources, &out, fmt, 0, None, vol, Arc::new(AtomicBool::new(false)), |_, _, _, _, _| {})
+                .unwrap_or_else(|e| panic!("split compress {}: {}", ext, e));
+            let first = out.with_file_name(format!("archive.{}.001", ext));
+            assert!(first.exists(), "first volume missing for {}", ext);
+            assert!(!out.exists(), "whole archive should not exist for {}", ext);
+            assert!(stats.out_size > vol as usize as u64);
+            let mut parts = 0;
+            for i in 1.. {
+                if out.with_file_name(format!("archive.{}.{:03}", ext, i)).exists() { parts += 1; } else { break; }
+            }
+            assert!(parts >= 2, "expected multiple volumes, got {}", parts);
+            let arch = open_with_password(&first, None).unwrap_or_else(|e| panic!("open volumes {}: {}", ext, e));
+            assert_eq!(arch.volume_count, parts);
+            let files: Vec<_> = arch.entries.iter().filter(|e| !e.is_dir).collect();
+            assert_eq!(files.len(), 3);
+            let dest = root.join(format!("extract_{}", ext));
+            arch.extract_all(&dest, Arc::new(AtomicBool::new(false)), Conflict::Overwrite, |_, _, _, _| {})
+                .unwrap_or_else(|e| panic!("extract volumes {}: {}", ext, e));
+            let got = fs::read(dest.join("f1.bin")).unwrap();
+            assert_eq!(got.len(), 40_000);
+            println!("{}: parts={} volumes_ok", ext, parts);
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     #[ignore]
     fn dbg_hg() {
         let p = PathBuf::from("C:/Users/Rin75/Desktop/hg.zip");
@@ -2856,7 +3434,7 @@ mod tests {
         let p = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../_tmp/test.7z"));
         let ar = open(&p).expect("open");
         println!("format={} entries={}", ar.format_name(), ar.entries.len());
-        for e in &ar.entries {
+        for e in ar.entries.iter() {
             println!("  {} {} size={} packed={}", if e.is_dir { "D" } else { "F" }, e.path, e.size, e.packed);
         }
         let out = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../_tmp/out"));
@@ -2892,6 +3470,7 @@ mod tests {
                 fmt,
                 5,
                 Some("secret123"),
+                0,
                 Arc::new(AtomicBool::new(false)),
                 |_, _, _, _, _| {},
             )
@@ -2979,7 +3558,7 @@ mod tests {
             let cancel = Arc::new(AtomicBool::new(false));
             let last_done = Arc::new(std::sync::atomic::AtomicU64::new(0));
             let ld = last_done.clone();
-            let r = compress(&[src_dir.clone()], &out, fmt, 5, None, cancel, move |d, _t, _c, _o, _f| {
+            let r = compress(&[src_dir.clone()], &out, fmt, 5, None, 0, cancel, move |d, _t, _c, _o, _f| {
                 ld.store(d, Ordering::Relaxed);
             })
             .unwrap_or_else(|e| panic!("compress {} failed: {}", ext, e));

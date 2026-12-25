@@ -1,0 +1,17 @@
+[package]
+name = "bunnyzip-installer-launcher"
+version = "1.3.5"
+edition = "2021"
+
+[[bin]]
+name = "bunnyzip-installer-launcher"
+path = "src/main.rs"
+
+[build-dependencies]
+embed-resource = "3.0"
+
+[profile.release]
+opt-level = 2
+strip = true
+lto = false
+codegen-units = 1

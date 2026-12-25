@@ -6,6 +6,10 @@
 # 打包产物与本地运行目录里的可执行文件（成品请从 Releases 下载）
 /BunnyZip/*.exe
 
+# 本地调试 / 临时验证目录（截图、测试包、临时解压等）
+/_tmp/
+/archiver/installer/webinstaller/payload.tar.gz
+
 # 本地构建工具链（体积大，按 BUILD.md「新电脑准备」自行安装）
 /tools/mingw64/
 /tools/nsis/
