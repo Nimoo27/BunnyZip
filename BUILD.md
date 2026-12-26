@@ -241,3 +241,15 @@ cargo test --release --bin bunnyzip update::tests::compares_versions
 - **验证**：Playwright（msedge + mock `__TAURI__`）跑通 20 项断言：行内编辑进入/聚焦/掩码/眼睛显隐、Enter 保存带原 id、Esc 与 ✕ 取消、空密码拦截、✓ 保存、编辑中新增，无页面报错；截图 `_tmp/inline_dark_edit.png` / `inline_light_edit.png`。
 - **安装界面标题栏 X 无反应**：自定义四屏界面存在时标准向导 `WizardForm` 被隐藏并移到屏幕外，调用 `WizardForm.Close` 时 Inno 默认弹「退出安装」确认框并跟随向导定位到屏幕外，表现为 X 点不了。`BunnyZipInno.iss` 增加 `CancelButtonClick`（`Confirm := False`）抑制确认框，标题栏 X / 界面「取消」按钮直接退出（低权限构建实测 WM_CLOSE 后进程正常退出并清理临时目录）。
 - **打包**：`cargo build --release --features custom-protocol` → 覆盖 `BunnyZip/BunnyZip.exe`（49,792,000 B）→ 更新安装界面稿版本并 `bake_ui.py` 重烘 `u_welcome.png` 等位图 → `ISCC.exe BunnyZipInno.iss` 生成 `BunnyZip-Setup-1.3.6-inno.exe`（30,566,160 B，VersionInfo 1.3.6.0）。
+
+
+## 1.3.7 在线更新多级回退（不再受 GitHub API 频率限制）
+
+> 安装包 `BunnyZip/BunnyZip-Setup-1.3.7-inno.exe`（约 30.6 MB；`BunnyZip.exe` 为构建产物不入库）。
+
+- **问题**：未认证的 `api.github.com` 限额为 60 次/小时/IP，共享出口 IP 或短时间内多次检查后会返回 403/429，界面提示「GitHub API 请求过于频繁，请稍后再试」。
+- **修复（`update.rs`）**：`check()` 改为多级回退：自定义清单 → GitHub Releases API（信息最全，含资产大小 / SHA-256）→ 仓库内清单镜像（`MANIFEST_MIRRORS`：`cdn.jsdelivr.net/gh/Nimoo27/BunnyZip@main/docs/update/latest.json`，其次 `raw.githubusercontent.com` 同名文件，均不走 API，仍可一键下载校验更新）→ 发布 Atom 订阅 `https://github.com/Nimoo27/BunnyZip/releases.atom`（把 `<content type="html">` 解码为纯文本作为更新说明，无安装包直链时界面显示「前往下载」打开发布页）。
+- **清单维护**：新增 `tools/update_manifest.py <版本号> <安装包路径> [说明文本文件]`，生成 `docs/update/latest.json`（版本 / 发布页 / 说明 / 安装包直链与大小 / SHA-256），每次发版后运行并提交；本次 1.3.7 清单已生成（asset_size 30,579,413、sha256 7056d1a4…）。
+- **验证**：`cargo test --release --features custom-protocol update::tests` 离线断言全过（版本比较、安装包名校验、清单解析、Atom 解析与 HTML→文本、实体解码、SHA-256）；实网 `live_atom_fallback_check` 通过（解析 v1.3.6 发布，段落与列表换行正确）。
+- **打包**：`cargo build --release --features custom-protocol` → `BunnyZip/BunnyZip.exe`（49,810,944 B）；安装界面稿改 1.3.7 后 `bake_ui.py` 重烘 `u_welcome.png` 等位图；`ISCC.exe BunnyZipInno.iss` → `BunnyZip/BunnyZip-Setup-1.3.7-inno.exe`（30,579,413 B，VersionInfo 1.3.7.0）。
+- **版本号**：1.3.6 → 1.3.7（Cargo / tauri.conf / `APP_VERSION` / nsi / iss / webinstaller / docs 官网 / README / 安装界面设计稿）。

@@ -11,6 +11,13 @@ use std::path::{Path, PathBuf};
 
 pub const API_LATEST: &str = "https://api.github.com/repos/Nimoo27/BunnyZip/releases/latest";
 pub const RELEASES_PAGE: &str = "https://github.com/Nimoo27/BunnyZip/releases";
+/// 仓库内置的更新清单镜像（随每次发版更新）：不走 api.github.com，不受匿名 60 次/小时/IP 限额影响
+pub const MANIFEST_MIRRORS: [&str; 2] = [
+    "https://cdn.jsdelivr.net/gh/Nimoo27/BunnyZip@main/docs/update/latest.json",
+    "https://raw.githubusercontent.com/Nimoo27/BunnyZip/main/docs/update/latest.json",
+];
+/// 非 API 的发布订阅（github.com 直接提供）：API 与清单镜像都不可用时的最后兜底
+pub const ATOM_FEED: &str = "https://github.com/Nimoo27/BunnyZip/releases.atom";
 
 #[derive(Serialize, Clone, Debug)]
 pub struct UpdateCheck {
@@ -671,7 +678,43 @@ mod http {
     }
 }
 
+fn parse_manifest(text: &str) -> Result<Manifest, String> {
+    serde_json::from_str(text.trim_start_matches('\u{feff}').trim())
+        .map_err(|e| format!("更新清单格式错误：{}", e))
+}
+
+fn manifest_to_check(current: &str, manifest: Manifest, source: &str) -> Result<UpdateCheck, String> {
+    let latest = manifest
+        .version
+        .trim()
+        .trim_start_matches(['v', 'V'])
+        .to_string();
+    if latest.is_empty() {
+        return Err("更新清单缺少版本号".into());
+    }
+    let has_update = version_is_newer(&latest, current);
+    Ok(UpdateCheck {
+        current: current.to_string(),
+        latest,
+        has_update,
+        configured: true,
+        source: source.to_string(),
+        url: if manifest.url.trim().is_empty() {
+            RELEASES_PAGE.to_string()
+        } else {
+            manifest.url.trim().to_string()
+        },
+        notes: manifest.notes.trim().to_string(),
+        asset_url: manifest.asset_url.trim().to_string(),
+        asset_name: manifest.asset_name.trim().to_string(),
+        asset_size: manifest.asset_size,
+        sha256: manifest.sha256.trim().to_string(),
+        published_at: String::new(),
+    })
+}
+
 /// 查询 GitHub 最新发布（或自定义清单），与当前版本比较。
+/// 依次尝试：自定义清单 → GitHub Releases API → 仓库内清单镜像（jsDelivr / raw）→ 发布 Atom 订阅。
 pub fn check() -> Result<UpdateCheck, String> {
     let current = env!("CARGO_PKG_VERSION").to_string();
 
@@ -682,42 +725,36 @@ pub fn check() -> Result<UpdateCheck, String> {
         if status != 200 {
             return Err(format!("更新服务器返回状态 {}", status));
         }
-        let manifest: Manifest = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-            .map_err(|e| format!("更新清单格式错误：{}", e))?;
-        let latest = manifest
-            .version
-            .trim()
-            .trim_start_matches(['v', 'V'])
-            .to_string();
-        if latest.is_empty() {
-            return Err("更新清单缺少版本号".into());
-        }
-        let has_update = version_is_newer(&latest, &current);
-        return Ok(UpdateCheck {
-            current,
-            latest,
-            has_update,
-            configured: true,
-            source: "manifest".into(),
-            url: manifest.url,
-            notes: manifest.notes,
-            asset_url: manifest.asset_url,
-            asset_name: manifest.asset_name,
-            asset_size: manifest.asset_size,
-            sha256: manifest.sha256,
-            published_at: String::new(),
-        });
+        let manifest = parse_manifest(&text)?;
+        return manifest_to_check(&current, manifest, "manifest");
     }
 
-    // 2) 默认：GitHub Releases 最新发布
+    // 2) 默认：GitHub Releases API（信息最全，含安装包大小与 SHA-256）
+    match check_github_api(&current) {
+        Ok(r) => Ok(r),
+        Err(api_err) => {
+            // 3) 匿名 API 限额（60 次/小时/IP）用尽或网络异常：改走仓库内清单镜像，仍可一键更新
+            if let Ok(r) = check_manifest_mirrors(&current) {
+                return Ok(r);
+            }
+            // 4) 最后兜底：github.com 公开的发布 Atom 订阅（不受 API 限额影响，但无直链，引导去发布页）
+            if let Ok(r) = check_atom_feed(&current) {
+                return Ok(r);
+            }
+            Err(api_err)
+        }
+    }
+}
+
+fn check_github_api(current: &str) -> Result<UpdateCheck, String> {
     let headers = "User-Agent: BunnyZip\r\nAccept: application/vnd.github+json\r\n";
     let (status, text) =
         http::get_text(API_LATEST, headers).map_err(|e| format!("无法连接 GitHub：{}", e))?;
     if status == 404 {
         // 仓库还没有任何 Release
         return Ok(UpdateCheck {
-            current: current.clone(),
-            latest: current,
+            current: current.to_string(),
+            latest: current.to_string(),
             has_update: false,
             configured: false,
             source: "github".into(),
@@ -736,8 +773,12 @@ pub fn check() -> Result<UpdateCheck, String> {
     if status != 200 {
         return Err(format!("GitHub 返回状态 {}", status));
     }
+    parse_github_release(&text, current)
+}
+
+fn parse_github_release(text: &str, current: &str) -> Result<UpdateCheck, String> {
     let rel: GhRelease =
-        serde_json::from_str(&text).map_err(|e| format!("GitHub 发布信息解析失败：{}", e))?;
+        serde_json::from_str(text).map_err(|e| format!("GitHub 发布信息解析失败：{}", e))?;
     let tag = rel.tag_name.trim().to_string();
     let latest = tag.trim_start_matches(['v', 'V']).to_string();
     if latest.is_empty() {
@@ -753,8 +794,8 @@ pub fn check() -> Result<UpdateCheck, String> {
         })
         .unwrap_or_default();
     Ok(UpdateCheck {
-        has_update: version_is_newer(&tag, &current),
-        current,
+        has_update: version_is_newer(&tag, current),
+        current: current.to_string(),
         latest,
         configured: true,
         source: "github".into(),
@@ -770,6 +811,202 @@ pub fn check() -> Result<UpdateCheck, String> {
         sha256,
         published_at: rel.published_at,
     })
+}
+
+fn check_manifest_mirrors(current: &str) -> Result<UpdateCheck, String> {
+    let headers = "User-Agent: BunnyZip\r\nAccept: application/json\r\n";
+    let mut last_err = String::from("更新清单镜像不可用");
+    for url in MANIFEST_MIRRORS {
+        let (status, text) = match http::get_text(url, headers) {
+            Ok(v) => v,
+            Err(e) => {
+                last_err = e;
+                continue;
+            }
+        };
+        if status != 200 {
+            last_err = format!("更新清单镜像返回状态 {}", status);
+            continue;
+        }
+        match parse_manifest(&text) {
+            Ok(m) => match manifest_to_check(current, m, "github") {
+                Ok(r) => return Ok(r),
+                Err(e) => last_err = e,
+            },
+            Err(e) => last_err = e,
+        }
+    }
+    Err(last_err)
+}
+
+fn check_atom_feed(current: &str) -> Result<UpdateCheck, String> {
+    let headers = "User-Agent: BunnyZip\r\nAccept: application/atom+xml, application/xml\r\n";
+    let (status, text) = http::get_text(ATOM_FEED, headers)
+        .map_err(|e| format!("无法连接 GitHub 发布订阅：{}", e))?;
+    if status != 200 {
+        return Err(format!("GitHub 发布订阅返回状态 {}", status));
+    }
+    parse_atom_latest(&text, current)
+}
+
+fn parse_atom_latest(xml: &str, current: &str) -> Result<UpdateCheck, String> {
+    let start = xml.find("<entry>").ok_or("发布订阅中没有发布条目")?;
+    let rest = &xml[start..];
+    let end = rest.find("</entry>").unwrap_or(rest.len());
+    let entry = &rest[..end];
+    let tag = extract_release_tag(entry).ok_or("发布订阅条目缺少版本链接")?;
+    let latest = tag.trim().trim_start_matches(['v', 'V']).to_string();
+    if latest.is_empty() {
+        return Err("发布订阅条目缺少版本号".into());
+    }
+    let notes = xml_text_between(entry, "<content", "</content>")
+        .map(|raw| html_to_text(&decode_xml_entities(&raw)))
+        .unwrap_or_default();
+    let published_at = xml_text_between(entry, "<updated>", "</updated>").unwrap_or_default();
+    Ok(UpdateCheck {
+        current: current.to_string(),
+        has_update: version_is_newer(&tag, current),
+        latest,
+        configured: true,
+        source: "github".into(),
+        url: format!("{}/tag/{}", RELEASES_PAGE, tag),
+        notes,
+        asset_url: String::new(),
+        asset_name: String::new(),
+        asset_size: 0,
+        sha256: String::new(),
+        published_at,
+    })
+}
+
+fn extract_release_tag(entry: &str) -> Option<String> {
+    let key = "/releases/tag/";
+    let i = entry.find(key)?;
+    let after = &entry[i + key.len()..];
+    let end = after
+        .find(|c: char| c == '"' || c == '\'' || c == '<' || c.is_whitespace())
+        .unwrap_or(after.len());
+    let tag = after[..end].trim_matches('/').to_string();
+    if tag.is_empty() {
+        None
+    } else {
+        Some(tag)
+    }
+}
+
+/// 取形如 `<open ...>内容</close>` 或 `<open>内容</close>` 的标签文本。
+fn xml_text_between(s: &str, open: &str, close: &str) -> Option<String> {
+    let i = s.find(open)?;
+    let after_open = &s[i + open.len()..];
+    let start = if open.ends_with('>') {
+        i + open.len()
+    } else {
+        i + open.len() + after_open.find('>')? + 1
+    };
+    let body = &s[start..];
+    let j = body.find(close)?;
+    Some(body[..j].trim().to_string())
+}
+
+fn decode_xml_entities(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        if let Some(j) = after.find(';') {
+            let ent = &after[..j];
+            if ent.len() <= 12 && ent.chars().all(|c| c.is_ascii_alphanumeric() || c == '#') {
+                let named: Option<char> = match ent {
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "amp" => Some('&'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    "nbsp" => Some(' '),
+                    _ => None,
+                };
+                let rep = named.or_else(|| {
+                    if let Some(hex) = ent
+                        .strip_prefix("#x")
+                        .or_else(|| ent.strip_prefix("#X"))
+                    {
+                        u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
+                    } else if let Some(dec) = ent.strip_prefix('#') {
+                        dec.parse::<u32>().ok().and_then(char::from_u32)
+                    } else {
+                        None
+                    }
+                });
+                if let Some(ch) = rep {
+                    out.push(ch);
+                    rest = &after[j + 1..];
+                    continue;
+                }
+            }
+        }
+        out.push('&');
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// 把发布说明 HTML 转成纯文本（段落空行分隔、列表逐行）。
+fn html_to_text(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut chars = html.chars();
+    while let Some(c) = chars.next() {
+        if c != '<' {
+            // 源 HTML 里的排版换行按空白处理，换行只由块级标签决定
+            out.push(if c == '\n' || c == '\r' || c == '\t' { ' ' } else { c });
+            continue;
+        }
+        let mut tag = String::new();
+        for t in chars.by_ref() {
+            if t == '>' {
+                break;
+            }
+            if tag.len() < 24 {
+                tag.push(t);
+            }
+        }
+        let t = tag.trim().to_ascii_lowercase();
+        let closing = t.starts_with('/');
+        let name: String = t
+            .trim_start_matches('/')
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric())
+            .collect();
+        if matches!(name.as_str(), "br" | "hr") {
+            out.push('\n');
+        } else if closing {
+            if matches!(name.as_str(), "p" | "ul" | "ol" | "div" | "blockquote" | "pre" | "table") {
+                out.push_str("\n\n");
+            } else if matches!(
+                name.as_str(),
+                "li" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "tr"
+            ) {
+                out.push('\n');
+            }
+        }
+    }
+    let decoded = decode_xml_entities(&out);
+    let mut lines: Vec<String> = Vec::new();
+    for line in decoded.lines() {
+        let l = line.trim();
+        if l.is_empty() {
+            if lines.last().map(|x: &String| !x.is_empty()).unwrap_or(false) {
+                lines.push(String::new());
+            }
+        } else {
+            lines.push(l.to_string());
+        }
+    }
+    while lines.last().map(|x| x.is_empty()).unwrap_or(false) {
+        lines.pop();
+    }
+    lines.join("\n")
 }
 
 /// 下载更新安装包到 `%LOCALAPPDATA%\com.rin75.bunnyzip\updates\`，返回安装包路径。
@@ -977,6 +1214,96 @@ mod tests {
         assert!(!is_installer_name("BunnyZip-Setup-1.4.0.zip"));
         assert!(!is_installer_name("../BunnyZip-Setup.exe"));
         assert!(!is_installer_name("sub/BunnyZip-Setup.exe"));
+    }
+
+    #[test]
+    fn manifest_to_check_parses_and_hashes() {
+        let m = parse_manifest(
+            "\u{feff}{\"version\":\"v2.0.0\",\"url\":\"https://example.com/releases\",\"notes\":\"说明\",\"asset_url\":\"https://example.com/BunnyZip-Setup-2.0.0.exe\",\"asset_name\":\"BunnyZip-Setup-2.0.0.exe\",\"asset_size\":123456,\"sha256\":\"abc123\"}",
+        )
+        .unwrap();
+        let r = manifest_to_check("1.3.7", m, "github").unwrap();
+        assert_eq!(r.latest, "2.0.0");
+        assert!(r.has_update);
+        assert_eq!(r.source, "github");
+        assert_eq!(r.asset_name, "BunnyZip-Setup-2.0.0.exe");
+        assert_eq!(r.asset_size, 123456);
+        assert_eq!(r.sha256, "abc123");
+        let same = parse_manifest("{\"version\":\"1.3.7\"}").unwrap();
+        let r2 = manifest_to_check("1.3.7", same, "github").unwrap();
+        assert!(!r2.has_update);
+        assert_eq!(r2.url, RELEASES_PAGE);
+        assert!(parse_manifest("{bad").is_err());
+    }
+
+    #[test]
+    fn atom_feed_parses_latest_release() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Release notes from BunnyZip</title>
+  <entry>
+    <id>tag:github.com,2008:Repository/1/v2.1.0</id>
+    <updated>2026-12-26T02:35:46Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/Nimoo27/BunnyZip/releases/tag/v2.1.0"/>
+    <title>BunnyZip 2.1.0</title>
+    <content type="html">&lt;p&gt;&lt;strong&gt;更新内容&lt;/strong&gt;&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;修复 A &amp;amp; B&lt;/li&gt;
+&lt;li&gt;优化 C 中文&lt;/li&gt;
+&lt;/ul&gt;</content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/1/v2.0.0</id>
+    <link rel="alternate" type="text/html" href="https://github.com/Nimoo27/BunnyZip/releases/tag/v2.0.0"/>
+    <title>BunnyZip 2.0.0</title>
+    <content type="html">&lt;p&gt;old&lt;/p&gt;</content>
+  </entry>
+</feed>"#;
+        let r = parse_atom_latest(xml, "1.3.7").unwrap();
+        assert_eq!(r.latest, "2.1.0");
+        assert!(r.has_update);
+        assert_eq!(r.source, "github");
+        assert!(r.configured);
+        assert_eq!(
+            r.url,
+            "https://github.com/Nimoo27/BunnyZip/releases/tag/v2.1.0"
+        );
+        assert_eq!(r.notes, "更新内容\n\n修复 A & B\n优化 C 中文");
+        assert_eq!(r.published_at, "2026-12-26T02:35:46Z");
+        assert!(r.asset_url.is_empty());
+        assert!(!parse_atom_latest(xml, "2.1.0").unwrap().has_update);
+        assert!(parse_atom_latest("<feed></feed>", "1.3.7").is_err());
+    }
+
+    #[test]
+    fn entity_decoding_is_safe() {
+        assert_eq!(
+            decode_xml_entities("a &lt; b &amp;&amp; c &#20013;&#x6587; &unknown; 中文&"),
+            "a < b && c 中文 &unknown; 中文&"
+        );
+    }
+
+    #[test]
+    #[ignore]
+    fn live_atom_fallback_check() {
+        let r = check_atom_feed("1.3.6").unwrap();
+        println!("atom check => {}", serde_json::to_string(&r).unwrap());
+        assert_eq!(r.latest, "1.3.6");
+        assert!(!r.has_update);
+        assert!(r.url.contains("/releases/tag/"));
+        assert!(r.notes.contains("更新内容"));
+        assert!(r.notes.contains('\n'));
+    }
+
+    #[test]
+    #[ignore]
+    fn live_mirror_check() {
+        let r = check_manifest_mirrors("1.3.7").unwrap();
+        println!("mirror check => {}", serde_json::to_string(&r).unwrap());
+        assert_eq!(r.latest, "1.3.7");
+        assert!(r.asset_name.starts_with("BunnyZip-Setup-1.3.7"));
+        assert!(!r.sha256.is_empty());
+        assert!(r.asset_size > 1_000_000);
     }
 
     #[test]
