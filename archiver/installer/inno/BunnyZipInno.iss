@@ -18,7 +18,7 @@
   #define BuildSuffix "-lowtest"
   #define ReqPrivileges "lowest"
 #else
-  #define BuildSuffix "-inno"
+  #define BuildSuffix ""
   #define ReqPrivileges "admin"
 #endif
 

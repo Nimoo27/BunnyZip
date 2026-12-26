@@ -27,7 +27,7 @@ BunnyZip is a free archive manager for Windows, designed for modern taste. Leave
 | 目录 | 说明 |
 | --- | --- |
 | `archiver/` | 全部源码：`src-tauri/`（Rust 后端）、`dist/`（主界面 `index.html` + 进度小窗 `progress.html` + 字体/图标）、`installer/`（NSIS 安装脚本）、`ctxdll/`（右键菜单 COM 组件）、`shell/`（Win11 稀疏包清单） |
-| `BunnyZip/` | 运行目录：`BunnyZip.exe`、`7z.dll`、`WebView2Loader.dll`、`bunnyzip_ctx.dll`、图标与许可文件；最新安装包 `BunnyZip-Setup-1.3.7-inno.exe` 随仓库提供（`BunnyZip.exe` 为构建产物，不入库） |
+| `BunnyZip/` | 运行目录：`BunnyZip.exe`、`7z.dll`、`WebView2Loader.dll`、`bunnyzip_ctx.dll`、图标与许可文件；最新安装包 `BunnyZip-Setup-1.3.7.exe` 随仓库提供（`BunnyZip.exe` 为构建产物，不入库） |
 | `vendor/7zip/` | 7-Zip 官方 DLL / EXE 与许可 |
 | `tools/` | 调试脚本 `devtools/`、windres 包装器源码 `windres-wrap/`（`mingw64/`、`nsis/` 工具链不入库） |
 | `assets/`、`prototypes/` | 图标源素材与 UI 原型 |
