@@ -7,7 +7,7 @@
 | 目录 | 说明 |
 | --- | --- |
 | `archiver/` | 全部源码：`src-tauri/`（Rust 后端）、`dist/`（`index.html` 主界面 + `progress.html` 独立进度小窗 + 字体/图标）、`installer/BunnyZip.nsi`（NSIS 安装脚本）、`ctxdll/`（右键菜单 COM 组件）、`shell/`（Win11 稀疏包清单） |
-| `BunnyZip/` | 可直接运行的成品目录：`BunnyZip.exe`、`BunnyZip-Setup-1.3.5.exe`、`7z.dll`、`WebView2Loader.dll`、`bunnyzip_ctx.dll`、`icons\`、`shell\`、许可文件 |
+| `BunnyZip/` | 可直接运行的成品目录：`BunnyZip.exe`、`BunnyZip-Setup-1.3.6-inno.exe`、`7z.dll`、`WebView2Loader.dll`、`bunnyzip_ctx.dll`、`icons\`、`shell\`、许可文件 |
 | `vendor/7zip/` | 7-Zip 官方 DLL/EXE 与许可（构建与运行依赖 `7z.dll`） |
 | `tools/mingw64/bin/` | 构建时只需其中的 `windres.exe` 及依赖 DLL（已随包提供，无需另装 MSYS2/MinGW） |
 | `tools/windres-wrap/` | `windres.exe` 预处理兼容包装器源码（迁移包缺 `cc1.exe`，见下方「工具链说明」） |
@@ -228,3 +228,16 @@ cargo test --release --bin bunnyzip update::tests::compares_versions
 - **系统图标**：压缩包内条目图标由 `sysicons.rs`（SHGetFileInfoW + SHGetImageList JUMBO → 128px PNG data URL，进程内缓存）按扩展名动态提供；`file_icons` 命令。
 - **主题**：设置里 `#themeSeg` 分段按钮切换 `light / dark / system`，跟随系统用 `matchMedia('(prefers-color-scheme: dark)')`；进度小窗按 `init.theme` 同步。
 - 更多细节见 `.workbuddy/memory/2026-12-23.md`。
+
+
+## 1.3.6 Windows 11 ISO 走 UDF、密码徽标修正、密码管理器行内编辑
+
+> 安装包 `BunnyZip/BunnyZip-Setup-1.3.6-inno.exe`（Inno Setup 6 自绘四屏，约 30.6 MB，随仓库提交；`BunnyZip.exe` 为构建产物不入库）。
+
+- **版本号**：各端统一 `1.3.5 → 1.3.6`（`archiver/src-tauri/Cargo.toml`、`tauri.conf.json`、`archiver/dist/index.html` 的 `APP_VERSION`、`installer/BunnyZip.nsi`、`installer/inno/BunnyZipInno.iss`、`installer/webinstaller/*`、`docs/index.html` 与安装界面位图）。
+- **Windows 11 ISO 只认 ISO9660**：Win11 ISO 是 ISO9660/UDF 混合盘，旧逻辑按 `0xE7 Iso` 打开成功即停，只列出 3 项；`sevenz.rs` 的 `FORMAT_NAMES` 在 Iso 前加入 `(0xE0, "udf")`，`ext_to_id("iso" | "img" | "udf")` 先走 `0xE0` Udf（失败仍回退 `0xE7` Iso，纯 ISO9660 盘不受影响）。实测 25H2 ISO 列出 1168 项、`sources/install.wim` 7,600,386,608 字节，`boot/bcd`、`autorun.inf` 解出正确。
+- **密码管理器类型徽标**：`pwmExt` 不再限 4 位后缀（`/\.([a-z0-9]+)$/i` 取后缀前 3 位大写），无后缀时取名称去空白前 2 字符（`asda`→`AS`、`ddd`→`DD`、`设计稿`→`设计`、空→`PW`）；`pwmHue` 按徽标查色表。预览稿同步。
+- **格式徽标 / 密码管理器行内编辑**：点铅笔不再把名称/密码填到底部脚栏，而是该行直接变成编辑行（行高保持 34px 与普通行一致、输入框 24px，名称输入框 + 密码输入框带眼睛 + ✓ 保存 / ✕ 取消两个小按钮；输入框聚焦蓝边，密码默认圆点掩码可点眼睛明文）。编辑时不显示顶部「正在编辑 · 名称 / 取消编辑」提示行，弹窗尺寸与排版编辑前后完全一致（实测 342px 不变）。Enter / ✓ 保存（`pw_save` 带原 `id`，`toast('已更新密码')`），Esc / ✕ 取消（`toast('已取消编辑')`，弹窗不关）；空名称/空密码拦截并聚焦对应输入框；底部脚栏固定为新增表单（名称 / 密码 / + 添加），编辑中仍可新增。`renderPwMgr` 对编辑行复用 `enhancePasswordInputs()` 自动包裹眼睛按钮，`syncPwmRow` 跳过无 `.pwm-pw` 的编辑行。
+- **验证**：Playwright（msedge + mock `__TAURI__`）跑通 20 项断言：行内编辑进入/聚焦/掩码/眼睛显隐、Enter 保存带原 id、Esc 与 ✕ 取消、空密码拦截、✓ 保存、编辑中新增，无页面报错；截图 `_tmp/inline_dark_edit.png` / `inline_light_edit.png`。
+- **安装界面标题栏 X 无反应**：自定义四屏界面存在时标准向导 `WizardForm` 被隐藏并移到屏幕外，调用 `WizardForm.Close` 时 Inno 默认弹「退出安装」确认框并跟随向导定位到屏幕外，表现为 X 点不了。`BunnyZipInno.iss` 增加 `CancelButtonClick`（`Confirm := False`）抑制确认框，标题栏 X / 界面「取消」按钮直接退出（低权限构建实测 WM_CLOSE 后进程正常退出并清理临时目录）。
+- **打包**：`cargo build --release --features custom-protocol` → 覆盖 `BunnyZip/BunnyZip.exe`（49,792,000 B）→ 更新安装界面稿版本并 `bake_ui.py` 重烘 `u_welcome.png` 等位图 → `ISCC.exe BunnyZipInno.iss` 生成 `BunnyZip-Setup-1.3.6-inno.exe`（30,566,160 B，VersionInfo 1.3.6.0）。

@@ -1,6 +1,6 @@
 # BunnyZip
 
-**新一代 Windows 压缩软件：美观、优雅、精致、顺手、免费。**
+**现代、美观、简洁、轻快的压缩工具。**
 
 BunnyZip 是一款面向当下审美的 Windows 压缩软件，完全免费。告别传统压缩软件陈旧繁杂的界面，以现代极简设计呈现：支持深色与浅色主题，布局干净有序，优雅耐看，上手自然。
 
@@ -13,7 +13,7 @@ BunnyZip 是一款面向当下审美的 Windows 压缩软件，完全免费。�
 
 ---
 
-**A new-generation archive manager for Windows — beautiful, elegant, refined, effortless, and free.**
+**A modern, beautiful, clean, and lightweight archive tool.**
 
 BunnyZip is a free archive manager for Windows, designed for modern taste. Leave dated, cluttered interfaces behind: a minimal, refined design with dark and light themes — a clear, elegant layout with a natural learning curve.
 
@@ -27,7 +27,7 @@ BunnyZip is a free archive manager for Windows, designed for modern taste. Leave
 | 目录 | 说明 |
 | --- | --- |
 | `archiver/` | 全部源码：`src-tauri/`（Rust 后端）、`dist/`（主界面 `index.html` + 进度小窗 `progress.html` + 字体/图标）、`installer/`（NSIS 安装脚本）、`ctxdll/`（右键菜单 COM 组件）、`shell/`（Win11 稀疏包清单） |
-| `BunnyZip/` | 运行目录：`7z.dll`、`WebView2Loader.dll`、`bunnyzip_ctx.dll`、图标与许可文件（`BunnyZip.exe` 与安装包为构建产物，不入库） |
+| `BunnyZip/` | 运行目录：`BunnyZip.exe`、`7z.dll`、`WebView2Loader.dll`、`bunnyzip_ctx.dll`、图标与许可文件；最新安装包 `BunnyZip-Setup-1.3.6-inno.exe` 随仓库提供（`BunnyZip.exe` 为构建产物，不入库） |
 | `vendor/7zip/` | 7-Zip 官方 DLL / EXE 与许可 |
 | `tools/` | 调试脚本 `devtools/`、windres 包装器源码 `windres-wrap/`（`mingw64/`、`nsis/` 工具链不入库） |
 | `assets/`、`prototypes/` | 图标源素材与 UI 原型 |

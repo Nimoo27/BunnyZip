@@ -1612,8 +1612,7 @@
   #pwdOverlay .pwd-wrap .pwd-input{ margin-bottom: 0; }
   .enc-field .pwd-wrap{ width: 100%; }
   .enc-field .pwd-wrap .pwd-input{ margin: 0; }
-  .pwm-add .pwd-wrap{ min-width: 0; }
-  .pwm-add .pwd-wrap input{ width: 100%; }
+  .pwm-foot .pwd-wrap{ width: 100%; min-width: 0; }
   .cmp-grid .pwd-wrap{ min-width: 0; }
   .cmp-grid .pwd-wrap input{ width: 100%; }
   .pwd-save{ display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-2); margin: -6px 0 14px; cursor: pointer; user-select: none; }
@@ -1627,100 +1626,244 @@
   .conflict-list b{ color: var(--text); font-weight: 600; word-break: break-all; }
   .conflict-actions{ display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
   .conflict-actions .btn{ height: 30px; padding: 0 13px; font-size: 12.5px; }
-  /* ---- 密码管理器（固定尺寸弹窗，空列表与有记录保持同样大小） ---- */
+  /* ---- 密码管理器（方案 G：顶部色带 + 分组列表 + 深色脚栏；560 宽固定、6 行可视、自绘滚动条） ---- */
   #pwMgrOverlay .pwm-dialog{
-    width: 520px;
-    max-width: calc(100vw - 64px);
-    flex: 0 0 auto;
-    padding: 0;
-    border-radius: 16px;
-    overflow: hidden;
-    background: var(--panel);
-    border: 1px solid var(--win-border);
-    box-shadow: 0 24px 60px rgba(0,0,0,.42), 0 2px 8px rgba(0,0,0,.22);
-    animation: pwmRise .2s cubic-bezier(.2,.85,.3,1.05);
+    --g-accent:#4cc2ff;
+    --g-band:#2a2e37; --g-band-2:#252932; --g-field:#1a1c21; --g-foot:#16181c; --g-card:#262a32;
+    --g-input:#272b33;
+    --g-bd:rgba(255,255,255,.075); --g-bd-2:rgba(255,255,255,.11);
+    --g-scroll:rgba(255,255,255,.24); --g-scroll-hover:rgba(255,255,255,.42);
+    --g-shadow:0 12px 26px -14px rgba(0,0,0,.55), 0 1px 2px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.04);
+    width:560px; max-width:calc(100vw - 64px);
+    flex:0 0 auto; padding:0; border-radius:16px; overflow:hidden;
+    background:#1d1f24; border:1px solid var(--win-border);
+    box-shadow:0 24px 60px rgba(0,0,0,.42), 0 2px 8px rgba(0,0,0,.22);
+    animation:pwmRise .2s cubic-bezier(.2,.85,.3,1.05);
   }
-  @keyframes pwmRise{ from{ opacity: 0; transform: translateY(12px) scale(.975); } to{ opacity: 1; transform: none; } }
-  .pwm-head{ display: flex; align-items: center; gap: 11px; padding: 16px 14px 12px 18px; }
-  .pwm-logo{
-    width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0;
-    display: grid; place-items: center; color: #fff;
-    background: linear-gradient(145deg, #55c6ff, #0a84ff);
-    box-shadow: 0 5px 14px rgba(10,132,255,.35), inset 0 1px 0 rgba(255,255,255,.25);
+  [data-theme="light"] #pwMgrOverlay .pwm-dialog{
+    --g-accent:#0a6fd6;
+    --g-band:#ffffff; --g-band-2:#f7f9fc; --g-field:#eef1f6; --g-foot:#e6eaf1; --g-card:#ffffff;
+    --g-input:#ffffff;
+    --g-bd:rgba(15,23,42,.075); --g-bd-2:rgba(15,23,42,.12);
+    --g-scroll:rgba(15,23,42,.16); --g-scroll-hover:rgba(15,23,42,.30);
+    --g-shadow:0 1px 2px rgba(15,23,42,.05), 0 10px 20px -12px rgba(15,23,42,.18), inset 0 1px 0 #fff;
+    background:#edf0f5;
+    box-shadow:0 24px 60px rgba(30,41,59,.26), 0 2px 8px rgba(30,41,59,.10);
   }
-  .pwm-head-txt{ flex: 1; min-width: 0; }
-  .pwm-head-title{ display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; color: var(--text); line-height: 1.25; }
-  .pwm-count{
-    min-width: 20px; height: 18px; padding: 0 6px; border-radius: 99px;
-    display: inline-flex; align-items: center; justify-content: center;
-    font-size: 11px; font-weight: 600; color: var(--accent-2); background: var(--selected);
-    font-variant-numeric: tabular-nums;
+  @keyframes pwmRise{ from{ opacity:0; transform:translateY(12px) scale(.975); } to{ opacity:1; transform:none; } }
+  @keyframes pwmEyeBlink{ 0%{ transform:scaleY(1); } 40%{ transform:scaleY(.2); } 72%{ transform:scaleY(1.06); } 100%{ transform:scaleY(1); } }
+  @keyframes pwmWiggle{ 0%{ transform:rotate(0); } 30%{ transform:rotate(-17deg) translateY(-.5px); } 58%{ transform:rotate(11deg); } 82%{ transform:rotate(-4deg); } 100%{ transform:rotate(0); } }
+  @keyframes pwmCopyPop{ 0%{ transform:none; } 50%{ transform:translate(-1.5px,-1.5px) scale(1.12); } 100%{ transform:translate(-1px,-1px) scale(1.08); } }
+  @keyframes pwmTrashShake{ 0%{ transform:rotate(0); } 22%{ transform:rotate(-10deg); } 50%{ transform:rotate(8deg); } 76%{ transform:rotate(-4deg); } 100%{ transform:rotate(0); } }
+
+  /* 顶部色带 */
+  #pwMgrOverlay .pwm-band{
+    display:flex; align-items:center; gap:8px; height:50px; padding:0 8px 0 12px; flex-shrink:0;
+    border-bottom:1px solid var(--g-bd);
+    background:
+      radial-gradient(240px 90px at 6% -40%, rgba(10,132,255,.20), transparent 72%),
+      linear-gradient(180deg, var(--g-band) 0%, var(--g-band-2) 100%);
   }
-  .pwm-head-sub{ font-size: 11.5px; color: var(--text-3); margin-top: 3px; line-height: 1.5; }
-  .pwm-head .dlg-close{ margin: 0; align-self: flex-start; flex-shrink: 0; }
-  .pwm-body{ padding: 0 18px 16px; }
-  .pwm-list{
-    display: flex; flex-direction: column; gap: 6px;
-    height: 252px; min-height: 252px;
-    overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
-    margin: 0 -2px 12px 0; padding: 2px 8px 2px 2px;
+  [data-theme="light"] #pwMgrOverlay .pwm-band{
+    background:
+      radial-gradient(240px 90px at 6% -40%, rgba(10,132,255,.10), transparent 72%),
+      linear-gradient(180deg, #ffffff 0%, #f7f9fc 100%);
   }
-  .pwm-empty{
-    height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 7px; text-align: center; color: var(--text-3); user-select: none;
+  #pwMgrOverlay .pwm-emblem{
+    width:26px; height:26px; flex:0 0 26px; border-radius:8px; display:grid; place-items:center; color:#fff;
+    background:linear-gradient(150deg,#5fc8ff,#1b8bff 60%,#0a6af0);
+    box-shadow:0 5px 12px -5px rgba(10,132,255,.6), inset 0 1px 0 rgba(255,255,255,.32);
   }
-  .pwm-empty .ic{
-    width: 46px; height: 46px; border-radius: 15px; margin-bottom: 2px;
-    display: grid; place-items: center; color: var(--text-3);
-    background: var(--panel-2); border: 1px solid var(--border);
+  #pwMgrOverlay .pwm-title{ font-size:14px; font-weight:700; letter-spacing:.1px; white-space:nowrap; color:var(--text); }
+  #pwMgrOverlay .pwm-count{
+    height:17px; padding:0 6px; border-radius:99px; display:inline-flex; align-items:center;
+    font-size:10px; font-weight:600; color:var(--g-accent); background:var(--selected);
+    font-variant-numeric:tabular-nums; white-space:nowrap;
   }
-  .pwm-empty b{ font-size: 12.5px; font-weight: 600; color: var(--text-2); }
-  .pwm-empty span{ font-size: 11.5px; }
-  .pwm-item{
-    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
-    min-height: 46px; padding: 6px 7px 6px 11px;
-    border-radius: 11px; background: var(--panel-2); border: 1px solid var(--border);
-    transition: background .14s ease, border-color .14s ease;
+  #pwMgrOverlay .pwm-search{ position:relative; margin-left:auto; width:168px; flex-shrink:0; }
+  #pwMgrOverlay .pwm-search input{
+    width:100%; height:28px; padding:0 24px 0 27px; border-radius:9px; font-size:11.5px; outline:none;
+    background:var(--g-field); border:1px solid var(--g-bd); color:var(--text);
+    transition:border-color .15s ease, box-shadow .15s ease;
   }
-  /* 行本身不可操作：悬停不变色；仅后方操作按钮悬停变色 */
-  .pwm-item .pwm-title{ font-size: 12.5px; font-weight: 600; color: var(--text); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* 密码列固定宽度：无论密码长短、显示或隐藏都不挤压名称与按钮，长密码省略显示（可悬停看全文/复制） */
-  .pwm-item .pwm-pw{
-    width: 116px; flex: 0 0 116px; min-width: 0;
-    font-size: 11.5px; line-height: 1.4; color: var(--text-3);
-    font-family: Consolas, "Cascadia Mono", "Courier New", monospace;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    user-select: none; -webkit-user-select: none;
+  #pwMgrOverlay .pwm-search input::placeholder{ color:var(--text-3); }
+  #pwMgrOverlay .pwm-search input:focus{ border-color:var(--accent); box-shadow:0 0 0 2px var(--ring, rgba(10,132,255,.20)); }
+  #pwMgrOverlay .pwm-search .s-ico{ position:absolute; left:9px; top:50%; transform:translateY(-50%); color:var(--text-3); pointer-events:none; display:grid; place-items:center; }
+  #pwMgrOverlay .pwm-search .s-ico svg{ width:13px; height:13px; }
+  #pwMgrOverlay .pwm-search .s-clear{
+    position:absolute; right:3px; top:50%; transform:translateY(-50%); width:22px; height:22px; padding:0;
+    border:none; border-radius:6px; background:transparent; color:var(--text-3);
+    display:grid; place-items:center; cursor:pointer; opacity:0; pointer-events:none;
+    transition:opacity .14s ease, color .14s ease, background .14s ease;
   }
-  .pwm-item .pwm-pw.masked{ color: var(--text-3); letter-spacing: 1.5px; }
-  .pwm-item .pwm-pw.revealed{ color: var(--text); letter-spacing: .2px; user-select: text; -webkit-user-select: text; cursor: text; }
-  .pwm-acts{ display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
-  .pwm-icon{
-    width: 28px; height: 28px; padding: 0; border: none; border-radius: 8px;
-    display: grid; place-items: center; background: transparent; color: var(--text-3);
-    cursor: pointer; transition: background .14s ease, color .14s ease, transform .14s ease;
+  #pwMgrOverlay .pwm-search.has-val .s-clear{ opacity:1; pointer-events:auto; }
+  #pwMgrOverlay .pwm-search .s-clear:hover{ color:var(--text); background:var(--hover); }
+  #pwMgrOverlay .pwm-search .s-clear svg{ width:10px; height:10px; }
+  #pwMgrOverlay .pwm-x{
+    width:28px; height:28px; flex:0 0 28px; padding:0; border:none; border-radius:8px;
+    background:transparent; color:var(--text-2); display:grid; place-items:center; cursor:pointer;
+    transition:background .15s ease, color .15s ease;
   }
-  .pwm-icon:hover{ background: var(--hover); color: var(--accent-2); transform: scale(1.08); }
-  .pwm-icon:active{ transform: scale(.92); }
-  .pwm-icon[data-act="show"]:hover{ color: var(--accent-2); }
-  .pwm-icon[data-act="copy"]:hover{ color: var(--accent-2); }
-  .pwm-icon.del:hover{ color: #e5484d; background: rgba(229,72,77,.13); }
-  .pwm-icon:focus-visible{ outline: 1px solid var(--accent); outline-offset: 1px; }
-  .pwm-add{ display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: center; }
-  .pwm-add input[type="text"], .pwm-add input[type="password"]{
-    height: 34px; width: 100%; min-width: 0; border-radius: 9px;
-    border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
-    font-size: 12.5px; font-family: inherit; padding: 0 10px; outline: none;
-    transition: border-color .14s ease, background .14s ease;
+  #pwMgrOverlay .pwm-x svg{ transition:transform .28s ease; }
+  #pwMgrOverlay .pwm-x:hover{ background:var(--hover); color:var(--text); }
+  #pwMgrOverlay .pwm-x:hover svg{ transform:rotate(90deg); }
+
+  /* 分组标签（编辑时显示「取消编辑」） */
+  #pwMgrOverlay .pwm-label{
+    display:flex; align-items:center; gap:8px; padding:9px 16px 5px; flex-shrink:0;
+    font-size:10px; font-weight:600; letter-spacing:.4px; color:var(--text-3);
   }
-  .pwm-add input::placeholder{ color: var(--text-3); }
+  #pwMgrOverlay .pwm-label::after{ content:""; flex:1; height:1px; background:var(--g-bd); }
+
+  /* 列表卡 + 自绘滚动条（不依赖原生滚动条，深浅主题外观一致） */
+  #pwMgrOverlay .pwm-scroll{ position:relative; margin:0 12px; height:206px; flex-shrink:0; }
+  #pwMgrOverlay .pwm-list{
+    height:100%; padding:0 9px 0 0; border-radius:11px; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain;
+    display:flex; flex-direction:column; gap:0;
+    background:var(--g-card); border:1px solid var(--g-bd); box-shadow:var(--g-shadow);
+    scrollbar-width:none; -ms-overflow-style:none;
+  }
+  #pwMgrOverlay .pwm-list::-webkit-scrollbar{ width:0; height:0; display:none; }
+  #pwMgrOverlay .pwm-sb{
+    position:absolute; top:5px; right:0; bottom:5px; width:12px; z-index:2;
+    opacity:0; pointer-events:none; transition:opacity .16s ease; touch-action:none;
+  }
+  #pwMgrOverlay .pwm-scroll.has-overflow .pwm-sb{ opacity:1; pointer-events:auto; }
+  #pwMgrOverlay .pwm-sb-thumb{
+    position:absolute; left:3px; top:0; width:6px; height:32px; border-radius:99px;
+    background:var(--g-scroll); transition:background .15s ease;
+  }
+  #pwMgrOverlay .pwm-sb:hover .pwm-sb-thumb,
+  #pwMgrOverlay .pwm-sb.dragging .pwm-sb-thumb{ background:var(--g-scroll-hover); }
+
+  /* 列表行：34px、常规字重文件名、缩进分隔线 */
+  #pwMgrOverlay .pwm-item{
+    display:flex; align-items:center; gap:8px; flex:0 0 auto; height:34px; padding:0 5px 0 10px;
+    background:transparent; border-radius:0;
+  }
+  #pwMgrOverlay .pwm-item + .pwm-item{
+    background-image:linear-gradient(var(--g-bd), var(--g-bd));
+    background-size:calc(100% - 46px) 1px; background-position:40px 0; background-repeat:no-repeat;
+  }
+  #pwMgrOverlay .pwm-item.editing{ background:var(--selected); }
+  #pwMgrOverlay .pwm-ava{
+    width:22px; height:22px; flex:0 0 22px; border-radius:7px; display:grid; place-items:center;
+    font-size:7px; font-weight:700; letter-spacing:.15px;
+    background:hsl(var(--h) 80% 58% / .16); color:hsl(var(--h) 92% 76%);
+  }
+  [data-theme="light"] #pwMgrOverlay .pwm-ava{ background:hsl(var(--h) 72% 46% / .12); color:hsl(var(--h) 64% 38%); }
+  #pwMgrOverlay .pwm-item .pwm-title-txt{
+    flex:1; min-width:0; font-size:12px; font-weight:400; letter-spacing:0; color:var(--text);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  #pwMgrOverlay .pwm-item.editing .pwm-title-txt{ color:var(--g-accent); }
+  #pwMgrOverlay .pwm-item .pwm-pw{
+    flex:0 0 96px; width:96px; height:24px; line-height:24px; padding:0 3px; border-radius:8px;
+    font-family:"Cascadia Mono",Consolas,"Courier New",monospace; font-size:10.5px; color:var(--text-3);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background:transparent;
+  }
+  #pwMgrOverlay .pwm-item .pwm-pw.masked{ font-size:10px; letter-spacing:1.2px; }
+  #pwMgrOverlay .pwm-item .pwm-pw.revealed{
+    color:var(--g-accent); font-weight:600; letter-spacing:.1px;
+    user-select:text; -webkit-user-select:text; cursor:text;
+  }
+  /* 行内编辑：点铅笔后名称/密码输入直接替换该行内容；行高保持 34px，弹窗尺寸不变 */
+  #pwMgrOverlay .pwm-item.editing{ height:34px; gap:6px; padding:0 5px 0 10px; }
+  #pwMgrOverlay .pwm-in-name{
+    flex:1 1 auto; min-width:0; height:24px; padding:0 8px; border-radius:6px;
+    border:1px solid var(--g-bd-2); background:var(--g-input); color:var(--text);
+    font-size:11.5px; outline:none; transition:border-color .15s ease, box-shadow .15s ease;
+  }
+  #pwMgrOverlay .pwm-item.editing .pwd-wrap{ flex:0 0 104px; width:104px; height:24px; }
+  #pwMgrOverlay .pwm-in-pw{
+    width:100%; height:24px; padding:0 24px 0 8px !important; border-radius:6px;
+    border:1px solid var(--g-bd-2); background:var(--g-input); color:var(--text);
+    font-family:"Cascadia Mono",Consolas,"Courier New",monospace; font-size:10.5px; outline:none;
+    transition:border-color .15s ease, box-shadow .15s ease;
+  }
+  #pwMgrOverlay .pwm-in-pw[data-disc-mask]{ -webkit-text-security: disc; }
+  #pwMgrOverlay .pwm-in-pw[data-disc-mask].pw-shown{ -webkit-text-security: none; }
+  #pwMgrOverlay .pwm-in-name::placeholder, #pwMgrOverlay .pwm-in-pw::placeholder{ color:var(--text-3); }
+  #pwMgrOverlay .pwm-in-name:focus, #pwMgrOverlay .pwm-in-pw:focus{ border-color:var(--g-accent); box-shadow:0 0 0 2px var(--ring, rgba(10,132,255,.20)); }
+  #pwMgrOverlay .pwm-item.editing .pwd-wrap .pwd-toggle{ right:1px; width:24px; height:24px; border-radius:6px; }
+  #pwMgrOverlay .pwm-item.editing .pwd-wrap .pwd-toggle svg{ width:13px; height:13px; }
+  #pwMgrOverlay .pwm-item.editing .pwd-wrap .pwd-toggle:hover{ background:transparent; color:var(--g-accent); transform:translateY(-50%) scale(1.1); }
+  #pwMgrOverlay .pwm-in-ok, #pwMgrOverlay .pwm-in-cancel{
+    width:24px; height:24px; padding:0; border:none; border-radius:6px; display:grid; place-items:center;
+    cursor:pointer; transition:background .14s ease, color .14s ease, transform .12s ease, filter .14s ease;
+  }
+  #pwMgrOverlay .pwm-in-ok{ color:#fff; background:linear-gradient(180deg,#3aa0ff 0%, #0a84ff 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,.18), 0 1px 2px rgba(0,0,0,.18); }
+  #pwMgrOverlay .pwm-in-ok:hover{ filter:brightness(1.08); transform:scale(1.06); }
+  #pwMgrOverlay .pwm-in-ok:active{ transform:scale(.92); }
+  #pwMgrOverlay .pwm-in-cancel{ background:transparent; color:var(--text-3); }
+  #pwMgrOverlay .pwm-in-cancel:hover{ background:var(--hover); color:var(--text); transform:scale(1.06); }
+  #pwMgrOverlay .pwm-in-cancel:active{ transform:scale(.92); }
+  #pwMgrOverlay .pwm-in-ok svg, #pwMgrOverlay .pwm-in-cancel svg{ width:12px; height:12px; }
+  #pwMgrOverlay .pwm-acts{ display:flex; align-items:center; gap:0; flex-shrink:0; }
+  #pwMgrOverlay .pwm-icon{
+    width:24px; height:24px; padding:0; border:none; border-radius:6px; background:transparent; color:var(--text-3);
+    display:grid; place-items:center; cursor:pointer;
+    transition:background .14s ease, color .14s ease, transform .12s ease;
+  }
+  #pwMgrOverlay .pwm-icon svg{ width:13px; height:13px; transform-origin:center; transition:color .14s ease; }
+  #pwMgrOverlay .pwm-icon:hover{ background:var(--hover); color:var(--g-accent); transform:scale(1.06); }
+  #pwMgrOverlay .pwm-icon:active{ transform:scale(.9); }
+  #pwMgrOverlay .pwm-icon:focus-visible{ outline:1px solid var(--accent); outline-offset:1px; }
+  #pwMgrOverlay .pwm-icon[data-act="show"]:hover svg{ animation:pwmEyeBlink .42s ease; }
+  #pwMgrOverlay .pwm-icon[data-act="edit"]:hover svg{ animation:pwmWiggle .44s ease; }
+  #pwMgrOverlay .pwm-icon[data-act="copy"]:hover svg{ animation:pwmCopyPop .34s ease forwards; }
+  #pwMgrOverlay .pwm-icon.del:hover{ color:#ff5f63; background:rgba(255,95,99,.13); }
+  [data-theme="light"] #pwMgrOverlay .pwm-icon.del:hover{ color:#e5484d; background:rgba(229,72,77,.10); }
+  #pwMgrOverlay .pwm-icon.del:hover svg{ animation:pwmTrashShake .42s ease; transform-origin:50% 80%; }
+
+  /* 空状态 / 无搜索结果 */
+  #pwMgrOverlay .pwm-empty{
+    height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; padding:0 10px; color:var(--text-3); user-select:none;
+  }
+  #pwMgrOverlay .pwm-empty .orb{
+    width:28px; height:28px; border-radius:50%; display:grid; place-items:center; margin-bottom:6px;
+    color:var(--g-accent); background:var(--selected);
+  }
+  #pwMgrOverlay .pwm-empty .orb svg{ width:14px; height:14px; }
+  #pwMgrOverlay .pwm-empty b{ font-size:11.5px; font-weight:600; color:var(--text-2); line-height:1.35; }
+  #pwMgrOverlay .pwm-empty span{ margin-top:2px; font-size:10.5px; line-height:1.45; max-width:300px; }
+
+  /* 底部深色脚栏：名称 / 密码 / 添加（编辑时变「保存」） */
+  #pwMgrOverlay .pwm-foot{
+    margin-top:9px; padding:9px 12px 10px; flex-shrink:0;
+    background:var(--g-foot); border-top:1px solid var(--g-bd);
+    display:grid; grid-template-columns:1fr 1fr 78px; gap:8px; align-items:center;
+  }
+  #pwMgrOverlay .pwm-field{ position:relative; min-width:0; }
+  #pwMgrOverlay .pwm-field input{
+    width:100%; height:30px; padding:0 9px; border-radius:8px; border:1px solid var(--g-bd-2);
+    background:var(--g-input); color:var(--text); font-size:12px; outline:none;
+    transition:border-color .15s ease, box-shadow .15s ease;
+  }
+  #pwMgrOverlay .pwm-field input::placeholder{ color:var(--text-3); }
+  #pwMgrOverlay .pwm-field input:focus{ border-color:var(--accent); box-shadow:0 0 0 2px var(--ring, rgba(10,132,255,.20)); }
+  #pwMgrOverlay .pwm-foot.is-editing .pwm-field input{ border-color:var(--accent); }
+  #pwMgrOverlay .pwm-field .pwd-wrap{ width:100%; }
+  #pwMgrOverlay .pwm-field .pwd-wrap input.pwd-eye{ padding-right:30px !important; }
+  #pwMgrOverlay .pwm-foot .pwd-wrap .pwd-toggle{ right:1px; width:24px; height:24px; border-radius:6px; }
+  #pwMgrOverlay .pwm-foot .pwd-wrap .pwd-toggle svg{ width:14px; height:14px; }
+  #pwMgrOverlay .pwm-foot .pwd-wrap .pwd-toggle:hover{ background:transparent; color:var(--g-accent); transform:translateY(-50%) scale(1.12); }
+  #pwMgrOverlay .pwm-foot .pwd-wrap .pwd-toggle:hover svg{ animation:pwmEyeBlink .42s ease; }
+  #pwMgrOverlay .pwm-foot .pwd-wrap .pwd-toggle:active{ transform:translateY(-50%) scale(.92); }
   #pwmPassword[data-disc-mask]{ -webkit-text-security: disc; }
   #pwmPassword[data-disc-mask].pw-shown{ -webkit-text-security: none; }
-  .pwm-add input:focus{ border-color: var(--accent); background: var(--panel); }
-  .pwm-add .pwd-wrap{ min-width: 0; width: 100%; }
-  .pwm-add .pwd-wrap input{ height: 34px; }
-  .pwm-add .pwd-wrap .pwd-toggle{ width: 24px; height: 24px; right: 5px; }
-  .pwm-add .btn.primary{ height: 34px; padding: 0 14px; font-size: 12.5px; border-radius: 9px; display: inline-flex; align-items: center; gap: 5px; }
+  #pwMgrOverlay .pwm-add{
+    height:30px; padding:0; border:none; border-radius:8px; display:inline-flex; align-items:center; justify-content:center; gap:3px;
+    color:#fff; font-size:12px; font-weight:600; cursor:pointer;
+    background:linear-gradient(180deg,#3aa0ff 0%, #0a84ff 100%);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.18), 0 1px 2px rgba(0,0,0,.18);
+    transition:filter .15s ease, transform .12s ease, box-shadow .15s ease;
+  }
+  #pwMgrOverlay .pwm-add:hover{ filter:brightness(1.06); }
+  #pwMgrOverlay .pwm-add:active{ transform:scale(.97); }
+  #pwMgrOverlay .pwm-add svg{ width:12px; height:12px; }
+  #pwMgrOverlay .pwm-foot.is-editing .pwm-add{ box-shadow:inset 0 1px 0 rgba(255,255,255,.18), 0 0 0 2px var(--ring, rgba(10,132,255,.20)); }
   .result-list{ max-height: 240px; overflow: auto; font-size: 12.5px; color: var(--text-2); line-height: 1.7; word-break: break-all; }
   .result-list b{ color: var(--text); font-weight: 600; }
 
@@ -2778,32 +2921,39 @@
     </div>
   </div>
 
-  <!-- 密码管理器 -->
+  <!-- 密码管理器（方案 G：色带+搜索 / 分组列表 / 脚栏输入） -->
   <div class="overlay" id="pwMgrOverlay">
     <div class="dialog pwm-dialog">
-      <div class="pwm-head">
-        <div class="pwm-logo">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.6"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><circle cx="12" cy="15.5" r="1.35" fill="currentColor" stroke="none"/></svg>
+      <header class="pwm-band">
+        <span class="pwm-emblem" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="3"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><circle cx="12" cy="15.5" r="1.4" fill="currentColor" stroke="none"/></svg>
+        </span>
+        <span class="pwm-title">密码管理器</span>
+        <span class="pwm-count" id="pwmCount">0 条</span>
+        <div class="pwm-search" id="pwmSearchWrap">
+          <span class="s-ico" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6.4"/><path d="m15.9 15.9 4.1 4.1"/></svg></span>
+          <input id="pwmSearch" type="text" placeholder="搜索名称…" spellcheck="false" autocomplete="off">
+          <button class="s-clear" id="pwmSearchClear" type="button" title="清空" aria-label="清空搜索"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m5 5 14 14M19 5 5 19"/></svg></button>
         </div>
-        <div class="pwm-head-txt">
-          <div class="pwm-head-title"><span>密码管理器</span><span class="pwm-count" id="pwmCount">0</span></div>
-          <div class="pwm-head-sub">当前用户加密，仅保存在本机；打开同名压缩包时自动尝试。</div>
-        </div>
-        <button class="dlg-close" id="pwMgrClose" title="关闭" aria-label="关闭">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m5 5 14 14M19 5 5 19"/></svg>
+        <button class="pwm-x" id="pwMgrClose" type="button" title="关闭" aria-label="关闭">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m5 5 14 14M19 5 5 19"/></svg>
         </button>
-      </div>
-      <div class="pwm-body">
+      </header>
+      <div class="pwm-label" id="pwmLabelRow"><span id="pwmLabel">已保存的密码</span></div>
+      <div class="pwm-scroll" id="pwmScroll">
         <div class="pwm-list" id="pwmList"></div>
-        <div class="pwm-add">
-          <input id="pwmTitle" type="text" placeholder="名称（如 资料.7z）" spellcheck="false" autocomplete="off">
-          <input id="pwmPassword" type="text" class="pwm-pw-input" placeholder="密码" spellcheck="false" autocomplete="off" autocapitalize="off" data-disc-mask="1">
-          <button class="btn primary" id="pwmAdd" title="保存这条密码">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-            添加
-          </button>
-        </div>
+        <div class="pwm-sb" id="pwmSb" aria-hidden="true"><div class="pwm-sb-thumb" id="pwmSbThumb"></div></div>
       </div>
+      <footer class="pwm-foot" id="pwmFoot">
+        <div class="pwm-field"><input id="pwmTitle" type="text" placeholder="名称，如 资料.7z" spellcheck="false" autocomplete="off"></div>
+        <div class="pwm-field pwm-pw-field">
+          <input id="pwmPassword" type="text" class="pwm-pw-input" placeholder="压缩包密码" spellcheck="false" autocomplete="off" autocapitalize="off" data-disc-mask="1">
+        </div>
+        <button class="pwm-add" id="pwmAdd" type="button" title="保存这条密码">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          添加
+        </button>
+      </footer>
     </div>
   </div>
 
@@ -3052,7 +3202,7 @@
   const ARCHIVE_BOX_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7Z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/></svg>';
   const LOCK_ICON = '<svg class="lock" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 
-  const APP_VERSION = '1.3.5';
+  const APP_VERSION = '1.3.6';
 
   /* ---------- 密码框：自定义显示/隐藏按钮（替代 WebView2 原生图标，暗色可见、失焦不消失） ---------- */
   const ICON_EYE = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -4207,7 +4357,10 @@
       if (scanOverlay && scanOverlay.classList.contains('show')){ closeScan(); return; }
       if (pwdOverlay.classList.contains('show')){ closeAsk(null); return; }
       if (conflictOverlay && conflictOverlay.classList.contains('show')){ closeConflict(null); return; }
-      if (pwMgrOverlay && pwMgrOverlay.classList.contains('show')){ pwMgrOverlay.classList.remove('show'); return; }
+      if (pwMgrOverlay && pwMgrOverlay.classList.contains('show')){
+        if (pwmEditingId != null){ cancelPwmEdit(); return; }
+        pwMgrOverlay.classList.remove('show'); return;
+      }
       if (editing) return;
       closeAllMenus();
       if (!updBusy) document.getElementById('infoOverlay').classList.remove('show');
@@ -4337,24 +4490,60 @@
   document.getElementById('conflictClose').addEventListener('click', () => closeConflict(null));
   overlayCloseOnBackdrop(conflictOverlay, () => closeConflict(null));
 
-  /* ---------- 密码管理器 ---------- */
+  /* ---------- 密码管理器（方案 G：色带+搜索 / 6 行列表+自绘滚动条 / 脚栏输入+编辑） ---------- */
   const pwMgrOverlay = document.getElementById('pwMgrOverlay');
   const pwmListEl = document.getElementById('pwmList');
   const pwmCountEl = document.getElementById('pwmCount');
+  const pwmTitleEl = document.getElementById('pwmTitle');
+  const pwmPwEl = document.getElementById('pwmPassword');
+  const pwmAddEl = document.getElementById('pwmAdd');
+  const pwmSearchEl = document.getElementById('pwmSearch');
+  const pwmSearchWrap = document.getElementById('pwmSearchWrap');
+  const pwmLabelRow = document.getElementById('pwmLabelRow');
+  const pwmFootEl = document.getElementById('pwmFoot');
+  const pwmScrollEl = document.getElementById('pwmScroll');
+  const pwmSbEl = document.getElementById('pwmSb');
+  const pwmSbThumbEl = document.getElementById('pwmSbThumb');
   let pwmEntries = [];
   const pwmRevealed = new Set();
+  let pwmQuery = '';
+  let pwmEditingId = null;   // 正在编辑的记录 id（字符串）；null = 新增模式
   const PWM_MASK = '••••••••';
   const PWM_ICONS = {
     show: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>',
     hide: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.7A10 10 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3.1 4"/><path d="M6.6 7.1A16.6 16.6 0 0 0 2.5 12S6 18.5 12 18.5c1.9 0 3.6-.5 5-1.3"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg>',
+    edit: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19.5h3.2L18.3 8.9a2 2 0 0 0 0-2.8l-.4-.4a2 2 0 0 0-2.8 0L4.5 16.3v3.2Z"/><path d="m13.4 7.3 3.3 3.3"/></svg>',
     copy: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.2A2.2 2.2 0 0 0 13.3 4H6.2A2.2 2.2 0 0 0 4 6.2v7.1a2.2 2.2 0 0 0 2.2 2.2h2.3"/></svg>',
-    del: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9.5 7V4.5h5V7M6.8 7l.9 12.2h8.6L17.2 7"/><path d="M10.2 10.5v5.5M13.8 10.5v5.5"/></svg>'
+    del: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9.5 7V4.5h5V7M6.8 7l.9 12.2h8.6L17.2 7"/><path d="M10.2 10.5v5.5M13.8 10.5v5.5"/></svg>',
+    orb: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="3"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><circle cx="12" cy="15.5" r="1.4" fill="currentColor" stroke="none"/></svg>',
+    plus: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.6 4.6 4.6L19 7.2"/></svg>',
+    x: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg>'
   };
-  function syncPwmCount(){ if (pwmCountEl) pwmCountEl.textContent = String(pwmEntries.length); }
+  const PWM_HUES = { '7Z': 30, 'ZIP': 212, 'RAR': 268, 'TAR': 155, 'GZ': 18, 'BZ2': 18, 'XZ': 18, 'ISO': 190, 'WIM': 290, 'APK': 122, 'CAB': 240, 'JAR': 38 };
+  const pwmEsc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // 后缀不再限 4 位（如 xxx.zip.bak 之类长后缀也能认出 ZIP）；徽标取后缀前 3 位，无后缀时用名称前 2 个字符
+  const pwmExt = (t) => { const m = /\.([a-z0-9]+)$/i.exec(t || ''); return m ? m[1].toUpperCase() : ''; };
+  const pwmBadge = (t) => {
+    const e = pwmExt(t);
+    if (e) return e.slice(0, 3);
+    const nm = (t || '').trim().replace(/\s+/g, '');
+    return nm ? nm.slice(0, 2).toUpperCase() : 'PW';
+  };
+  const pwmHue = (t) => { const h = PWM_HUES[pwmBadge(t).slice(0, 3)]; return h == null ? 215 : h; };
+  const pwmFindRow = (row) => row ? pwmEntries.find(x => String(x.id) === row.dataset.id) : null;
+
+  function pwmResetPwField(){
+    pwmPwEl.value = '';
+    pwmPwEl.classList.remove('pw-shown');
+    try { if (typeof setPwdEyeState === 'function') setPwdEyeState(pwmPwEl); } catch (e) {}
+  }
+  function syncPwmCount(){ if (pwmCountEl) pwmCountEl.textContent = pwmEntries.length + ' 条'; }
   function syncPwmRow(row){
-    const it = pwmEntries[Number(row.dataset.idx)];
+    const it = pwmFindRow(row);
     if (!it) return;
     const pwEl = row.querySelector('.pwm-pw');
+    if (!pwEl) return; // 正在行内编辑的行没有密码展示节点
     const eyeBtn = row.querySelector('[data-act="show"]');
     const shown = pwmRevealed.has(String(it.id));
     pwEl.classList.toggle('masked', !shown);
@@ -4366,89 +4555,217 @@
     eyeBtn.title = shown ? '隐藏密码' : '显示密码';
     eyeBtn.setAttribute('aria-label', shown ? '隐藏密码' : '显示密码');
   }
+  function syncPwmEdit(){
+    const it = pwmEditingId == null ? null : pwmEntries.find(x => String(x.id) === pwmEditingId);
+    const on = !!it;
+    // 编辑发生在对应行内，不改变标签行/底部脚栏，弹窗大小与排版保持稳定
+    pwmFootEl.classList.remove('is-editing');
+    pwmAddEl.innerHTML = PWM_ICONS.plus + '添加';
+    pwmAddEl.title = '保存这条密码';
+    Array.from(pwmListEl.querySelectorAll('.pwm-item')).forEach(row => {
+      row.classList.toggle('editing', on && row.dataset.id === pwmEditingId);
+    });
+  }
+  function syncPwmScroll(){
+    const clientH = pwmListEl.clientHeight, scrollH = pwmListEl.scrollHeight;
+    const overflow = clientH > 0 && scrollH > clientH + 1;
+    pwmScrollEl.classList.toggle('has-overflow', overflow);
+    if (!overflow) return;
+    const trackH = pwmSbEl.clientHeight;
+    const thumbH = Math.max(28, Math.round(trackH * clientH / scrollH));
+    const maxTop = Math.max(0, trackH - thumbH);
+    const top = Math.round(maxTop * (pwmListEl.scrollTop / Math.max(1, scrollH - clientH)));
+    pwmSbThumbEl.style.height = thumbH + 'px';
+    pwmSbThumbEl.style.transform = 'translateY(' + top + 'px)';
+  }
+  function pwmEmptyHtml(noResult){
+    if (noResult) return '<div class="pwm-empty"><b>没有匹配的密码</b><span>换个关键词试试，或清空搜索框查看全部已保存的密码。</span></div>';
+    return '<div class="pwm-empty"><div class="orb">' + PWM_ICONS.orb + '</div><b>还没有保存的密码</b><span>把压缩包密码存在这里，下次打开同名压缩包会自动尝试。</span></div>';
+  }
   function renderPwMgr(){
     if (!pwmEntries.length){
       pwmRevealed.clear();
-      pwmListEl.innerHTML =
-        '<div class="pwm-empty">' +
-          '<div class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.6"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><circle cx="12" cy="15.5" r="1.35" fill="currentColor" stroke="none"/></svg></div>' +
-          '<b>还没有保存的密码</b>' +
-          '<span>在下方输入名称和密码，点击「添加」即可保存</span>' +
-        '</div>';
-      syncPwmCount();
+      pwmEditingId = null;
+      pwmListEl.innerHTML = pwmEmptyHtml(false);
+      syncPwmCount(); syncPwmEdit(); syncPwmScroll();
       return;
     }
     const ids = new Set(pwmEntries.map(it => String(it.id)));
     Array.from(pwmRevealed).forEach(id => { if (!ids.has(id)) pwmRevealed.delete(id); });
-    pwmListEl.innerHTML = pwmEntries.map((it, i) =>
-      '<div class="pwm-item" data-idx="' + i + '">' +
-        '<span class="pwm-title"></span>' +
+    if (pwmEditingId != null && !ids.has(pwmEditingId)) pwmEditingId = null;
+    const q = pwmQuery.trim().toLowerCase();
+    const list = pwmEntries.filter(it => !q || String(it.title || '').toLowerCase().includes(q));
+    if (!list.length){
+      pwmListEl.innerHTML = pwmEmptyHtml(true);
+      syncPwmCount(); syncPwmEdit(); syncPwmScroll();
+      return;
+    }
+    pwmListEl.innerHTML = list.map(it => {
+      const id = String(it.id);
+      const ava = '<span class="pwm-ava" style="--h:' + pwmHue(it.title) + '">' + pwmEsc(pwmBadge(it.title)) + '</span>';
+      if (id === pwmEditingId) {
+        // 行内编辑：名称/密码输入 + 确认/取消，直接替换这一行
+        return '<div class="pwm-item editing" data-id="' + pwmEsc(id) + '">' + ava +
+          '<input class="pwm-in-name" type="text" placeholder="名称" spellcheck="false" autocomplete="off">' +
+          '<input class="pwm-in-pw" type="text" placeholder="密码" spellcheck="false" autocomplete="off" autocapitalize="off" data-disc-mask="1">' +
+          '<span class="pwm-acts">' +
+            '<button class="pwm-in-ok" data-act="save" type="button" title="保存修改（Enter）" aria-label="保存修改">' + PWM_ICONS.check + '</button>' +
+            '<button class="pwm-in-cancel" data-act="cancel" type="button" title="取消编辑（Esc）" aria-label="取消编辑">' + PWM_ICONS.x + '</button>' +
+          '</span>' +
+        '</div>';
+      }
+      return '<div class="pwm-item" data-id="' + pwmEsc(id) + '">' + ava +
+        '<span class="pwm-title-txt"></span>' +
         '<span class="pwm-pw masked"></span>' +
         '<span class="pwm-acts">' +
           '<button class="pwm-icon" data-act="show" type="button"></button>' +
+          '<button class="pwm-icon" data-act="edit" type="button" title="编辑" aria-label="编辑">' + PWM_ICONS.edit + '</button>' +
           '<button class="pwm-icon" data-act="copy" type="button" title="复制密码" aria-label="复制密码">' + PWM_ICONS.copy + '</button>' +
           '<button class="pwm-icon del" data-act="del" type="button" title="删除" aria-label="删除">' + PWM_ICONS.del + '</button>' +
         '</span>' +
-      '</div>'
-    ).join('');
+      '</div>';
+    }).join('');
+    // 行内密码框套用统一的眼睛按钮包裹（enhancePasswordInputs 幂等，已包裹过的会跳过）
+    if (typeof enhancePasswordInputs === 'function') enhancePasswordInputs();
     Array.from(pwmListEl.querySelectorAll('.pwm-item')).forEach(row => {
-      const it = pwmEntries[Number(row.dataset.idx)];
+      const it = pwmFindRow(row);
       if (!it) return;
-      const titleEl = row.querySelector('.pwm-title');
+      if (row.classList.contains('editing')){
+        const nameEl = row.querySelector('.pwm-in-name');
+        const pwEl = row.querySelector('.pwm-in-pw');
+        if (nameEl) nameEl.value = it.title == null ? '' : String(it.title);
+        if (pwEl) pwEl.value = it.password == null ? '' : String(it.password);
+        return;
+      }
+      const titleEl = row.querySelector('.pwm-title-txt');
       titleEl.textContent = it.title;
       titleEl.title = it.title;
       syncPwmRow(row);
     });
-    syncPwmCount();
+    syncPwmCount(); syncPwmEdit(); syncPwmScroll();
   }
   async function loadPwMgr(){
     try { pwmEntries = (await invoke('pw_list')) || []; } catch (e) { pwmEntries = []; }
     renderPwMgr();
   }
+  function pwmScrollRowIntoView(id){
+    const row = Array.from(pwmListEl.querySelectorAll('.pwm-item')).find(r => r.dataset.id === String(id));
+    if (row && row.scrollIntoView){ try { row.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+    syncPwmScroll();
+  }
+  function enterPwmEdit(id){
+    const it = pwmEntries.find(x => String(x.id) === String(id));
+    if (!it) return;
+    if (pwmEditingId === String(it.id)) return;
+    pwmEditingId = String(it.id);
+    renderPwMgr();
+    pwmScrollRowIntoView(pwmEditingId);
+    const row = Array.from(pwmListEl.querySelectorAll('.pwm-item')).find(r => r.dataset.id === pwmEditingId);
+    const inp = row && row.querySelector('.pwm-in-name');
+    if (inp){
+      inp.focus();
+      try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {}
+    }
+  }
+  function cancelPwmEdit(silent){
+    const was = pwmEditingId != null;
+    pwmEditingId = null;
+    if (was){ renderPwMgr(); if (!silent) toast('已取消编辑'); }
+  }
+  async function savePwmInline(row){
+    const it = pwmFindRow(row);
+    if (!it) return;
+    const nameEl = row.querySelector('.pwm-in-name');
+    const pwField = row.querySelector('.pwm-in-pw');
+    const title = nameEl ? nameEl.value.trim() : '';
+    const password = pwField ? pwField.value : '';
+    if (!title){ toast('请填写名称'); if (nameEl) nameEl.focus(); return; }
+    if (!password){ toast('请填写密码'); if (pwField) pwField.focus(); return; }
+    const editedId = String(it.id);
+    try {
+      pwmEntries = (await invoke('pw_save', { id: it.id, title, password })) || [];
+      pwmEditingId = null;
+      renderPwMgr();
+      pwmScrollRowIntoView(editedId);
+      toast('已更新密码');
+    } catch (err) { toast(String(err)); }
+  }
   async function openPwMgr(){
     if (!invoke){ toast('需要在应用内运行'); return; }
     pwmRevealed.clear();
+    pwmEditingId = null;
+    pwmQuery = '';
+    if (pwmSearchEl){ pwmSearchEl.value = ''; pwmSearchWrap.classList.remove('has-val'); }
     await loadPwMgr();
-    document.getElementById('pwmTitle').value = state.archive ? state.archive.name : '';
-    document.getElementById('pwmPassword').value = '';
+    pwmTitleEl.value = state.archive ? state.archive.name : '';
+    pwmResetPwField();
+    syncPwmEdit();
     pwMgrOverlay.classList.add('show');
+    requestAnimationFrame(() => syncPwmScroll());
   }
   pwmListEl.addEventListener('click', async (e) => {
+    const inBtn = e.target.closest('.pwm-in-ok, .pwm-in-cancel');
+    if (inBtn){
+      const row = inBtn.closest('.pwm-item');
+      if (inBtn.dataset.act === 'save') savePwmInline(row); else cancelPwmEdit();
+      return;
+    }
     const btn = e.target.closest('.pwm-icon');
     if (!btn) return;
     const row = btn.closest('.pwm-item');
-    const it = pwmEntries[Number(row.dataset.idx)];
+    const it = pwmFindRow(row);
     if (!it) return;
-    if (btn.dataset.act === 'show'){
+    const act = btn.dataset.act;
+    if (act === 'show'){
       const key = String(it.id);
       if (pwmRevealed.has(key)) pwmRevealed.delete(key); else pwmRevealed.add(key);
       syncPwmRow(row);
-    } else if (btn.dataset.act === 'copy'){
+    } else if (act === 'edit'){
+      enterPwmEdit(it.id);
+    } else if (act === 'copy'){
       copyText(it.password).then(ok => toast(ok ? '已复制密码' : '复制失败'));
-    } else if (btn.dataset.act === 'del'){
+    } else if (act === 'del'){
       try {
         pwmRevealed.delete(String(it.id));
+        if (pwmEditingId === String(it.id)) pwmEditingId = null;
         pwmEntries = (await invoke('pw_delete', { id: it.id })) || [];
         renderPwMgr();
         toast('已删除');
       } catch (err) { toast(String(err)); }
     }
   });
+  // 行内编辑：Enter 保存、Esc 取消（Esc 阻断冒泡，避免全局 Esc 再触发一次取消）
+  pwmListEl.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    const inp = e.target.closest && e.target.closest('.pwm-in-name, .pwm-in-pw');
+    if (!inp) return;
+    if (e.key === 'Enter'){
+      e.preventDefault();
+      const row = inp.closest('.pwm-item');
+      if (inp.classList.contains('pwm-in-name')){
+        const pwField = row.querySelector('.pwm-in-pw');
+        if (pwField && !pwField.value){ e.preventDefault(); pwField.focus(); return; }
+      }
+      savePwmInline(row);
+    } else if (e.key === 'Escape'){
+      e.preventDefault(); e.stopPropagation();
+      cancelPwmEdit();
+    }
+  });
   async function addPwmEntry(){
-    const titleEl = document.getElementById('pwmTitle');
-    const pwEl = document.getElementById('pwmPassword');
-    const title = titleEl.value.trim();
-    const password = pwEl.value;
-    if (!title){ toast('请填写名称'); titleEl.focus(); return; }
-    if (!password){ toast('请填写密码'); pwEl.focus(); return; }
+    const title = pwmTitleEl.value.trim();
+    const password = pwmPwEl.value;
+    if (!title){ toast('请填写名称'); pwmTitleEl.focus(); return; }
+    if (!password){ toast('请填写密码'); pwmPwEl.focus(); return; }
     try {
       pwmEntries = (await invoke('pw_save', { id: null, title, password })) || [];
-      pwEl.value = '';
+      pwmEditingId = null;
+      pwmTitleEl.value = '';
+      pwmResetPwField();
       renderPwMgr();
-      // 列表滚动到底部，让新添加的一条可见
-      pwmListEl.scrollTop = pwmListEl.scrollHeight;
+      pwmListEl.scrollTop = pwmListEl.scrollHeight; syncPwmScroll();
       toast('已保存密码');
-      titleEl.focus();
+      pwmTitleEl.focus();
     } catch (err) { toast(String(err)); }
   }
   document.getElementById('pwmAdd').addEventListener('click', addPwmEntry);
@@ -4461,6 +4778,52 @@
     if (e.key === 'Enter'){ e.preventDefault(); document.getElementById('pwmPassword').focus(); }
   });
   document.getElementById('pwMgrClose').addEventListener('click', () => pwMgrOverlay.classList.remove('show'));
+  if (pwmSearchEl){
+    pwmSearchEl.addEventListener('input', () => {
+      pwmQuery = pwmSearchEl.value;
+      pwmSearchWrap.classList.toggle('has-val', !!pwmQuery);
+      renderPwMgr();
+      pwmListEl.scrollTop = 0;
+      syncPwmScroll();
+    });
+    document.getElementById('pwmSearchClear').addEventListener('click', () => {
+      pwmSearchEl.value = ''; pwmQuery = ''; pwmSearchWrap.classList.remove('has-val');
+      renderPwMgr(); pwmSearchEl.focus();
+    });
+  }
+  (function bindPwmScrollbar(){
+    let drag = null;
+    pwmListEl.addEventListener('scroll', syncPwmScroll, { passive: true });
+    window.addEventListener('resize', () => { if (pwMgrOverlay.classList.contains('show')) syncPwmScroll(); });
+    const scrollToClientY = (y) => {
+      const r = pwmSbEl.getBoundingClientRect();
+      const trackH = r.height, thumbH = pwmSbThumbEl.offsetHeight;
+      const maxTop = Math.max(1, trackH - thumbH);
+      let top = y - r.top - (drag ? drag.grab : thumbH / 2);
+      top = Math.max(0, Math.min(maxTop, top));
+      const maxScroll = Math.max(1, pwmListEl.scrollHeight - pwmListEl.clientHeight);
+      pwmListEl.scrollTop = maxScroll * (top / maxTop);
+    };
+    pwmSbEl.addEventListener('pointerdown', (ev) => {
+      if (!pwmScrollEl.classList.contains('has-overflow')) return;
+      ev.preventDefault();
+      const tr = pwmSbThumbEl.getBoundingClientRect();
+      const onThumb = ev.clientY >= tr.top && ev.clientY <= tr.bottom;
+      drag = { grab: onThumb ? ev.clientY - tr.top : pwmSbThumbEl.offsetHeight / 2 };
+      pwmSbEl.classList.add('dragging');
+      try { pwmSbEl.setPointerCapture(ev.pointerId); } catch (e) {}
+      scrollToClientY(ev.clientY);
+    });
+    pwmSbEl.addEventListener('pointermove', (ev) => { if (drag) scrollToClientY(ev.clientY); });
+    const endDrag = (ev) => {
+      if (!drag) return;
+      drag = null; pwmSbEl.classList.remove('dragging');
+      try { pwmSbEl.releasePointerCapture(ev.pointerId); } catch (e) {}
+    };
+    pwmSbEl.addEventListener('pointerup', endDrag);
+    pwmSbEl.addEventListener('pointercancel', endDrag);
+    if (window.ResizeObserver) new ResizeObserver(() => { if (pwMgrOverlay.classList.contains('show')) syncPwmScroll(); }).observe(pwmListEl);
+  })();
   // 密码管理器：点击弹窗外部或从输入框拖选文字划出均不关闭，仅通过右上角关闭按钮或 Esc 关闭
   async function savedPasswordsFor(name){
     try {

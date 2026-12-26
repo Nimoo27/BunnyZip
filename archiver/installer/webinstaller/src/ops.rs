@@ -26,7 +26,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::Security::{TokenElevation, GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY};
 
 pub const APP_NAME: &str = "BunnyZip";
-pub const APP_VERSION: &str = "1.3.5";
+pub const APP_VERSION: &str = "1.3.6";
 pub const APP_EXE: &str = "BunnyZip.exe";
 pub const UNINST_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\BunnyZip";
 const DEV_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock";

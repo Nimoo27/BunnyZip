@@ -1003,6 +1003,7 @@ const FORMAT_NAMES: &[(u8, &str)] = &[
     (2, "bzip2"),
     (0xE, "zstd"),
     (0xF, "zstd"),
+    (0xE0, "udf"),
     (0xE7, "iso"),
     (8, "cab"),
     (0xE6, "wim"),
@@ -1019,7 +1020,9 @@ fn ext_to_id(ext: &str) -> Option<u8> {
         "xz" | "txz" => 0xC,
         "bz2" | "tbz2" | "tbz" | "bzip2" => 2,
         "zst" | "tzst" => 0xE,
-        "iso" | "img" => 0xE7,
+        // Windows 安装盘等大镜像用的是 UDF（ISO9660 桥里只有 README 和引导镜像）。
+        // 先交给 UDF 处理器；只有 ISO9660 的普通光盘镜像打不开 UDF 时会自动回退到 0xE7 Iso。
+        "iso" | "img" | "udf" => 0xE0,
         "cab" => 8,
         "wim" | "swm" | "esd" => 0xE6,
         "lzma" => 0xA,

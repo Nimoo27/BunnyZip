@@ -6,7 +6,7 @@
 ; =====================================================================
 
 #define AppName "BunnyZip"
-#define AppVersion "1.3.5"
+#define AppVersion "1.3.6"
 #define AppExe "BunnyZip.exe"
 #define AppPublisher "BunnyZip"
 #define AppGUID "{B7D9A3E1-6C2F-4E8A-9B71-2F5C8D0A1E35}"
@@ -60,8 +60,8 @@ LZMAUseSeparateProcess=yes
 CloseApplications=no
 RestartApplications=no
 SetupLogging=yes
-VersionInfoVersion=1.3.5.0
-VersionInfoProductVersion=1.3.5
+VersionInfoVersion=1.3.6.0
+VersionInfoProductVersion=1.3.6
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} 安装程序
 VersionInfoProductName={#AppName}
@@ -254,7 +254,16 @@ end;
 
 procedure CloseSetupNow;
 begin
+  { 自定义 UI 存在时标准向导始终隐藏并位于屏幕外，WizardForm.Close 即可结束安装；
+    再配合下方 CancelButtonClick 取消确认框，标题栏 X / 取消按钮都直接退出 }
   WizardForm.Close;
+end;
+
+{ 隐藏向导被关闭时 Inno 默认会弹确认框；确认框跟随向导定位到屏幕外，表现为 X 没反应。
+  这里关闭确认，让 Close / 取消按钮 / 标题栏 X 都直接退出安装。 }
+procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
+begin
+  Confirm := False;
 end;
 
 { 隐藏标准向导，并从任务栏/Alt+Tab 中移除（仅靠移出屏幕仍会留在任务栏） }
@@ -512,7 +521,7 @@ begin
   ExtractTemporaryFile('u_p100.png');
 
   UIForm := CreateCustomForm(600, 323, False, False);
-  UIForm.Caption := 'BunnyZip 1.3.5 安装';
+  UIForm.Caption := 'BunnyZip 1.3.6 安装';
   UIForm.Color := COLOR_WHITE;
   UIForm.BorderStyle := bsSingle;
   UIForm.BorderIcons := [biSystemMenu, biMinimize];
@@ -626,6 +635,7 @@ end;
 
 procedure UIFormCloseQuery(Sender: TObject; var CanClose: Boolean);
 begin
+  Log('UIFormCloseQuery page=' + IntToStr(CurPage));
   CanClose := False;
   if CurPage <= PAGE_DIR then
     CloseSetupNow;
