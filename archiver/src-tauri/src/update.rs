@@ -8,6 +8,29 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// 用户点了更新弹窗的关闭/取消时置位；每次下载开始前复位
+static CANCEL: AtomicBool = AtomicBool::new(false);
+/// 同一时刻只允许一个更新下载任务（取消后立刻重试时避免两个任务同时写一个文件）
+static DOWNLOADING: AtomicBool = AtomicBool::new(false);
+/// 被用户取消时的统一错误文案
+pub const CANCELED: &str = "已取消更新";
+
+pub fn cancel_download() {
+    CANCEL.store(true, Ordering::SeqCst);
+}
+
+fn cancelled() -> bool {
+    CANCEL.load(Ordering::SeqCst)
+}
+
+struct DownloadGuard;
+impl Drop for DownloadGuard {
+    fn drop(&mut self) {
+        DOWNLOADING.store(false, Ordering::SeqCst);
+    }
+}
 
 pub const API_LATEST: &str = "https://api.github.com/repos/Nimoo27/BunnyZip/releases/latest";
 pub const RELEASES_PAGE: &str = "https://github.com/Nimoo27/BunnyZip/releases";
@@ -629,7 +652,181 @@ mod http {
             .map_err(|_| "更新信息不是有效的 UTF-8 文本".to_string())
     }
 
-    pub fn download(
+    impl Response {
+    /// 读取响应头 `Content-Range: bytes start-end/total`
+    pub fn content_range(&self) -> Option<(u64, u64, u64)> {
+        let mut buf = [0u16; 96];
+        let mut len: u32 = (buf.len() * 2) as u32;
+        let name = wide("Content-Range");
+        let ok = unsafe {
+            WinHttpQueryHeaders(
+                self.request.0,
+                0xFFFF, // WINHTTP_QUERY_CUSTOM
+                name.as_ptr(),
+                buf.as_mut_ptr() as *mut c_void,
+                &mut len,
+                ptr::null_mut(),
+            )
+        };
+        if ok == 0 || len < 2 {
+            return None;
+        }
+        let n = ((len as usize + 1) / 2).min(buf.len());
+        let s = String::from_utf16_lossy(&buf[..n]);
+        let s = s.trim_end_matches('\0').trim();
+        let rest = s.strip_prefix("bytes")?.trim();
+        let (range, total) = rest.split_once('/')?;
+        let total: u64 = total.trim().parse().ok()?;
+        let (a, b) = range.trim().split_once('-')?;
+        Some((a.trim().parse().ok()?, b.trim().parse().ok()?, total))
+    }
+    }
+
+    /// 分段下载的最小包体大小：小于该值直接单连接
+    const PARALLEL_MIN: u64 = 1024 * 1024;
+    /// 分段并发连接数
+    const PARALLEL_PARTS: usize = 8;
+
+    /// 探测服务器是否支持 Range（GitHub Release 资产均支持）以及总大小
+    fn probe_range(url: &str) -> Option<u64> {
+        let resp = open(
+            url,
+            "User-Agent: BunnyZip\r\nAccept: */*\r\nRange: bytes=0-0\r\n",
+            true,
+        )
+        .ok()?;
+        if resp.status() != 206 {
+            return None;
+        }
+        let (_, _, total) = resp.content_range()?;
+        if total < PARALLEL_MIN {
+            return None;
+        }
+        Some(total)
+    }
+
+    /// 多连接分段并行下载（每个连接只取一段 Range，写入同一文件的对应偏移）。
+    /// 单连接下载 30MB 安装包在慢速线路下只有几十 KB/s，8 路并发能明显提速。
+    fn download_parallel(
+        url: &str,
+        dest: &Path,
+        total: u64,
+        on_progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<u64, String> {
+        use std::os::windows::fs::FileExt;
+        use std::sync::atomic::{AtomicBool as Flag, AtomicU64, Ordering as Ord};
+
+        let file = File::create(dest).map_err(|e| format!("无法创建更新文件：{}", e))?;
+        file.set_len(total)
+            .map_err(|e| format!("无法创建更新文件：{}", e))?;
+        let mut parts = PARALLEL_PARTS as u64;
+        let by_chunk = (total + 64 * 1024 - 1) / (64 * 1024);
+        if parts > by_chunk {
+            parts = by_chunk.max(1);
+        }
+        let part_size = (total + parts - 1) / parts;
+        let done = AtomicU64::new(0);
+        let abort = Flag::new(false);
+        let mut first_err: Option<String> = None;
+        std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for i in 0..parts {
+                let start = i * part_size;
+                if start >= total {
+                    break;
+                }
+                let end = (((i + 1) * part_size).min(total)) - 1;
+                let file_ref = &file;
+                let done_ref = &done;
+                let abort_ref = &abort;
+                handles.push(scope.spawn(move || -> Result<(), String> {
+                    if super::cancelled() {
+                        abort_ref.store(true, Ord::SeqCst);
+                        return Err(super::CANCELED.to_string());
+                    }
+                    let headers = format!(
+                        "User-Agent: BunnyZip\r\nAccept: */*\r\nRange: bytes={}-{}\r\n",
+                        start, end
+                    );
+                    let resp = open(url, &headers, true)?;
+                    let status = resp.status();
+                    if status != 206 {
+                        abort_ref.store(true, Ord::SeqCst);
+                        return Err(format!("分段下载返回状态 {}", status));
+                    }
+                    let mut buf = vec![0u8; 64 * 1024];
+                    let mut pos = start;
+                    while pos <= end {
+                        if abort_ref.load(Ord::SeqCst) || super::cancelled() {
+                            abort_ref.store(true, Ord::SeqCst);
+                            return Err(super::CANCELED.to_string());
+                        }
+                        let want = ((end - pos + 1) as usize).min(buf.len());
+                        let n = match resp.read_chunk(&mut buf[..want]) {
+                            Ok(n) => n,
+                            Err(e) => {
+                                abort_ref.store(true, Ord::SeqCst);
+                                return Err(e);
+                            }
+                        };
+                        if n == 0 {
+                            break;
+                        }
+                        if let Err(e) = file_ref.seek_write(&buf[..n], pos) {
+                            abort_ref.store(true, Ord::SeqCst);
+                            return Err(format!("写入更新文件失败：{}", e));
+                        }
+                        pos += n as u64;
+                        done_ref.fetch_add(n as u64, Ord::Relaxed);
+                    }
+                    if pos != end + 1 {
+                        abort_ref.store(true, Ord::SeqCst);
+                        return Err("分段下载数据不完整".into());
+                    }
+                    Ok(())
+                }));
+            }
+            loop {
+                if super::cancelled() {
+                    abort.store(true, Ord::SeqCst);
+                }
+                on_progress(done.load(Ord::Relaxed).min(total), total);
+                if handles.iter().all(|h| h.is_finished()) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(60));
+            }
+            for h in handles {
+                match h.join() {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => {
+                        if first_err.is_none() {
+                            first_err = Some(e);
+                        }
+                    }
+                    Err(_) => {
+                        if first_err.is_none() {
+                            first_err = Some("下载线程异常".into());
+                        }
+                    }
+                }
+            }
+        });
+        if super::cancelled() {
+            return Err(super::CANCELED.to_string());
+        }
+        if let Some(e) = first_err {
+            return Err(e);
+        }
+        let d = done.load(Ord::Relaxed);
+        if d < total {
+            return Err("分段下载数据不完整".into());
+        }
+        on_progress(d, total);
+        Ok(d)
+    }
+
+    fn download_single(
         url: &str,
         dest: &Path,
         on_progress: &mut dyn FnMut(u64, u64),
@@ -646,6 +843,9 @@ mod http {
         let mut done: u64 = 0;
         on_progress(0, total);
         loop {
+            if super::cancelled() {
+                return Err(super::CANCELED.to_string());
+            }
             let n = resp.read_chunk(&mut buf)?;
             if n == 0 {
                 break;
@@ -653,11 +853,33 @@ mod http {
             w.write_all(&buf[..n])
                 .map_err(|e| format!("写入更新文件失败：{}", e))?;
             done += n as u64;
+            if super::cancelled() {
+                return Err(super::CANCELED.to_string());
+            }
             on_progress(done, total);
         }
         w.flush().map_err(|e| format!("写入更新文件失败：{}", e))?;
         drop(w);
         Ok(done)
+    }
+
+    pub fn download(
+        url: &str,
+        dest: &Path,
+        on_progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<u64, String> {
+        if let Some(total) = probe_range(url) {
+            match download_parallel(url, dest, total, on_progress) {
+                Ok(done) => return Ok(done),
+                Err(e) => {
+                    if super::cancelled() || e == super::CANCELED {
+                        return Err(super::CANCELED.to_string());
+                    }
+                    // 分段不可用（如重定向后 Range 丢失）时回退单连接
+                }
+            }
+        }
+        download_single(url, dest, on_progress)
     }
 }
 
@@ -1024,11 +1246,27 @@ pub fn download(
     if !is_installer_name(name) {
         return Err("更新包名称无效".into());
     }
+    if DOWNLOADING.swap(true, Ordering::SeqCst) {
+        return Err("已有更新正在下载，请稍候".into());
+    }
+    let _guard = DownloadGuard;
+    CANCEL.store(false, Ordering::SeqCst);
+
     let dir = updates_dir();
     std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建更新目录：{}", e))?;
     let dest = dir.join(name);
     let _ = std::fs::remove_file(&dest);
-    let done = http::download(url, &dest, on_progress)?;
+    let done = match http::download(url, &dest, on_progress) {
+        Ok(d) => d,
+        Err(e) => {
+            let _ = std::fs::remove_file(&dest);
+            return Err(e);
+        }
+    };
+    if cancelled() {
+        let _ = std::fs::remove_file(&dest);
+        return Err(CANCELED.to_string());
+    }
     if done == 0 {
         let _ = std::fs::remove_file(&dest);
         return Err("下载的更新包为空".into());
@@ -1196,6 +1434,9 @@ fn sha256_file(path: &Path) -> Result<String, String> {
 mod tests {
     use super::*;
 
+    /// 下载相关测试串行执行，避免共用 DOWNLOADING / CANCEL 全局状态互相干扰
+    static DL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn compares_versions() {
         assert!(version_is_newer("1.3.0", "1.2.0"));
@@ -1312,6 +1553,214 @@ mod tests {
         let r = check().unwrap();
         println!("github check => {}", serde_json::to_string(&r).unwrap());
         assert_eq!(r.current, env!("CARGO_PKG_VERSION"));
+    }
+
+    /// 走 Range + 302 重定向的本地服务器：验证 8 路分段并行下载路径的完整性与进度
+    #[test]
+    fn download_parallel_with_range_redirect() {
+        let _dl = DL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let payload: Vec<u8> = (0..1_500_000u32)
+            .map(|i| ((i * 31 + 7) % 251) as u8)
+            .collect();
+        let want = sha256_hex(&payload);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop2 = stop.clone();
+        let body = Arc::new(payload.clone());
+        let ranges_served = Arc::new(AtomicUsize::new(0));
+        let ranges_srv = ranges_served.clone();
+        let srv = std::thread::spawn(move || {
+            let mut workers = Vec::new();
+            while !stop2.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((mut sock, _)) => {
+                        let body = body.clone();
+                        let ranges_srv = ranges_srv.clone();
+                        workers.push(std::thread::spawn(move || {
+                            let _ = sock.set_nonblocking(false);
+                            let _ = sock.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                            let _ = sock.set_write_timeout(Some(std::time::Duration::from_secs(5)));
+                            let mut req = Vec::new();
+                            let mut tmp = [0u8; 2048];
+                            loop {
+                                match sock.read(&mut tmp) {
+                                    Ok(0) => break,
+                                    Ok(n) => {
+                                        req.extend_from_slice(&tmp[..n]);
+                                        if req.windows(4).any(|w| w == b"\r\n\r\n") {
+                                            break;
+                                        }
+                                    }
+                                    Err(_) => break,
+                                }
+                            }
+                            let text = String::from_utf8_lossy(&req).to_string();
+                            let path = text
+                                .lines()
+                                .next()
+                                .and_then(|l| l.split_whitespace().nth(1))
+                                .unwrap_or("")
+                                .to_string();
+                            if path.ends_with("/BunnyZip-Setup-9.9.9.exe") {
+                                let _ = sock.write_all(b"HTTP/1.1 302 Found\r\nLocation: /real.exe\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                let _ = sock.flush();
+                                return;
+                            }
+                            let range = text.lines().find_map(|l| {
+                                let (k, v) = l.split_once(':')?;
+                                if k.trim().eq_ignore_ascii_case("range") {
+                                    let v = v.trim().strip_prefix("bytes=")?;
+                                    let (a, b) = v.split_once('-')?;
+                                    Some((
+                                        a.trim().parse::<usize>().ok()?,
+                                        b.trim().parse::<usize>().ok()?,
+                                    ))
+                                } else {
+                                    None
+                                }
+                            });
+                            if let Some((a, b)) = range {
+                                let a = a.min(body.len().saturating_sub(1));
+                                let b = b.min(body.len().saturating_sub(1));
+                                let part = &body[a..=b];
+                                ranges_srv.fetch_add(1, Ordering::SeqCst);
+                                let head = format!(
+                                    "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                                    a, b, body.len(), part.len()
+                                );
+                                let _ = sock.write_all(head.as_bytes());
+                                let _ = sock.write_all(part);
+                            } else {
+                                let head = format!(
+                                    "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                                    body.len()
+                                );
+                                let _ = sock.write_all(head.as_bytes());
+                                let _ = sock.write_all(&body);
+                            }
+                            let _ = sock.flush();
+                        }));
+                    }
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+            for w in workers {
+                let _ = w.join();
+            }
+        });
+        let url = format!("http://127.0.0.1:{}/BunnyZip-Setup-9.9.9.exe", port);
+        let mut samples: Vec<(u64, u64)> = Vec::new();
+        let r = download(&url, "BunnyZip-Setup-9.9.9.exe", &want, &mut |d, t| {
+            samples.push((d, t));
+        });
+        stop.store(true, Ordering::SeqCst);
+        let _ = srv.join();
+        let path = r.unwrap_or_else(|e| panic!("download failed: {}", e));
+        let got = std::fs::read(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(got.len(), payload.len());
+        assert!(got == payload, "parallel download content mismatch");
+        assert!(
+            ranges_served.load(Ordering::SeqCst) >= 2,
+            "expected ranged requests, got {}",
+            ranges_served.load(Ordering::SeqCst)
+        );
+        assert!(!samples.is_empty());
+        assert!(samples.iter().any(|&(_, t)| t == payload.len() as u64));
+        assert_eq!(samples.last().unwrap().0, payload.len() as u64);
+    }
+
+    /// 慢速流式下载中途取消：应尽快返回「已取消更新」并清理半成品文件
+    #[test]
+    fn download_cancel_midway() {
+        let _dl = DL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+
+        let total = 2 * 1024 * 1024usize;
+        let payload = vec![0x5au8; total];
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop2 = stop.clone();
+        let body = Arc::new(payload);
+        let srv = std::thread::spawn(move || {
+            let mut workers = Vec::new();
+            while !stop2.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((mut sock, _)) => {
+                        let body = body.clone();
+                        workers.push(std::thread::spawn(move || {
+                            let _ = sock.set_nonblocking(false);
+                            let _ = sock.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                            let _ = sock.set_write_timeout(Some(std::time::Duration::from_secs(5)));
+                            let mut req = [0u8; 2048];
+                            let _ = sock.read(&mut req);
+                            // 忽略 Range 直接 200 慢速流出，走单连接路径
+                            let head = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                                body.len()
+                            );
+                            if sock.write_all(head.as_bytes()).is_err() {
+                                return;
+                            }
+                            for chunk in body.chunks(32 * 1024) {
+                                if sock.write_all(chunk).is_err() {
+                                    return;
+                                }
+                                let _ = sock.flush();
+                                std::thread::sleep(std::time::Duration::from_millis(15));
+                            }
+                        }));
+                    }
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+            for w in workers {
+                let _ = w.join();
+            }
+        });
+        let name = "BunnyZip-Setup-9.9.8.exe";
+        let stale = updates_dir().join(name);
+        let _ = std::fs::remove_file(&stale);
+        let url = format!("http://127.0.0.1:{}/{}", port, name);
+        let canceler = std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            cancel_download();
+        });
+        let t0 = std::time::Instant::now();
+        let mut samples = 0usize;
+        let r = download(&url, name, "", &mut |_, _| {
+            samples += 1;
+        });
+        let elapsed = t0.elapsed();
+        let _ = canceler.join();
+        stop.store(true, Ordering::SeqCst);
+        let _ = srv.join();
+        assert_eq!(r.unwrap_err(), CANCELED);
+        assert!(
+            elapsed < std::time::Duration::from_millis(1500),
+            "cancel took too long: {:?}",
+            elapsed
+        );
+        assert!(samples > 0);
+        assert!(!stale.exists(), "partial download file should be removed");
     }
 
     #[test]

@@ -266,3 +266,24 @@ cargo test --release --bin bunnyzip update::tests::compares_versions
 - **去掉底部提示**：删除打开压缩包成功后的 `已打开 <名称> · <格式>` toast（`openPath`）与打开包内文件后的 `已用默认程序打开 …` toast（`openEntry`）；失败提示、进度小窗的「已打开」标题保留。
 - **验证**：`cargo check` 通过；临时单测（7z / zip 空目录写入 + 根目录再建）通过后已删；`ctxmenu::tests::legacy_flat_shape` 通过；Playwright（msedge + mock `__TAURI__`）45 项断言全过、无控制台错误：菜单 10 项顺序与动态标签、各动作 IPC 参数、空白右键禁用规则、Esc 关闭、重命名 / 删除 / 添加 / 新建文件夹 / 属性 / 复制路径。
 - **版本与打包**：1.3.7 → 1.3.8（Cargo / tauri.conf / `APP_VERSION` / nsi / iss / webinstaller / docs 官网 / README / 安装界面稿）；`bake_ui.py` 重烘安装位图；`cargo build --release --features custom-protocol` → `BunnyZip/BunnyZip.exe`（49,757,696 B）；`ISCC.exe BunnyZipInno.iss` → `BunnyZip-Setup-1.3.8.exe`（30,571,894 B，sha256 c4b30188…）。
+
+### 未发布修复（第 43 轮：自动更新可取消 + 分段并发提速 + 多开只提示一次；版本号保持 1.3.8，未提交未推送）
+
+> 仅本地源码修改与本地构建（`target/release/bunnyzip.exe`），未改版本号、未生成新安装包、未 commit / push。
+
+- **更新弹窗 X 点不了（根因）**：`infoClose` 点击、遮罩点击与 `Esc` 都被 `if (!updBusy)` 拦住，下载中完全无法关闭。现在统一走 `closeUpdateOverlay()`：下载阶段关闭 = 立即关弹窗 + 调新命令 `cancel_update_download` 中止下载（`updRun` 代次让在途 Promise 结果全部失效，不再弹「更新失败」、不触发安装）；非下载阶段正常关闭。
+- **取消后端**：`update.rs` 增加 `CANCEL` / `DOWNLOADING` 静态标志（`cancel_download()`、`DownloadGuard`、`CANCELED="已取消更新"`），`http::download` 单连接与分段循环每块检查取消；取消/出错时清理半成品安装包；下载中重复触发返回「已有更新正在下载，请稍候」。
+- **下载提速**：WinHTTP 原本单连接 128KB 顺序读，慢速线路下 30MB 安装包只有几十 KB/s。现先 `Range: bytes=0-0` 探测（解析 `Content-Range` 用 `WINHTTP_QUERY_CUSTOM` 查头），支持则 8 路分段并发（每段独立 WinHTTP 会话，`FileExt::seek_write` 写同一文件偏移，主线程每 60ms 汇总进度），不支持/异常（如重定向丢失 Range）自动回退原单连接。
+- **多开只提示一次**：`AppState` 记录 `primary_instance`（沿用 `another_instance_running()` 命名互斥体判定），新命令 `is_primary_instance`；`autoCheckUpdate()` 在多开产生的次级实例上静默跳过 `check_update`，手动「检查更新」不受影响。
+- **「已打开 xxx」类提示**：1.3.8 源码已移除 `openPath` 成功 toast 与 `openEntry`「已用默认程序打开」toast，本轮复测确认无残留（用户此前看到的应是仍在本机运行的 1.3.7 旧安装版）。
+- **验证**：`cargo test --release --features custom-protocol update::tests` 8 项离线全过（新增本地 HTTP Range + 302 服务器测试 `download_parallel_with_range_redirect` 校验 8 段并发完整性与校验和；`download_cancel_midway` 校验 250ms 中途取消 <1.5s 返回「已取消更新」且删除半成品）；Playwright（msedge + mock `__TAURI__`）18 项断言全过（`_tmp/test_autoupdate.py`：主实例弹更新、X/Esc/遮罩取消、取消不触发安装与失败弹窗、次级实例不自动检查、打开压缩包与包内文件无 toast），上一轮右键菜单 45 项回归全过；`cargo build --release --features custom-protocol` 通过（target/release/bunnyzip.exe 49,973,760 B）。
+- **工具栏新增蓝色「智能解压」主按钮（本地 13:36 重打包）**：`archiver/dist/index.html` 工具栏在「打开」后插入 `#btnSmartExtract`（`tb primary tb-smart`，托盘箭头 + 右上星光图标，hover 复用 `tbSink` 并新增 `sparkTwinkle`），点击调用已有 `startSmartExtract()`（自动选择位置：单根项目解到压缩包所在目录，多根解到同名文件夹，不改选中逻辑）；原「解压到」`#btnExtract` 去掉 `primary` 改为普通白色按钮，行为不变（弹目录选择框）。窄屏（≤820px）沿用 `.tb span{display:none}` 仅显示图标，1120px 与 800px 均无横向溢出。
+- **验证**：`cargo build --release --features custom-protocol` 通过（13:35，49,973,760 B，sha256 24cd4d85…；用 Node brotli 解压本轮 `tauri-codegen-assets` 确认新 `btnSmartExtract` 页面已内嵌）；Playwright `_tmp/test_smart_btn.py` 16 项全过（按钮顺序 打开→智能解压→解压到→新建、智能解压为 `rgb(10,132,255)`、解压到透明底、同行对齐、无溢出、单根解到 `D:\data`、多根解到 `D:\data\多根包`、解压到仍弹框并解到所选目录、无控制台错误），截图在 `_tmp/smartbtn_shots/`；ISCC 重打 `BunnyZip/BunnyZip-Setup-1.3.8.exe`（30,598,150 B，sha256 88fdc709…），未 commit / push、版本号仍 1.3.8。
+
+## 1.3.9 自动更新提速可取消、多开仅提示一次、工具栏新增「智能解压」
+
+- **自动更新提速并支持取消**：`update.rs` 先 `Range: bytes=0-0` 探测，支持时 8 路并发分段下载（失败自动回退单连接）；新增 `CANCEL` / `DOWNLOADING`、`cancel_download()`、`DownloadGuard` 与 `cancel_update_download` 命令，取消或出错时清理半成品；`index.html` 统一 `closeUpdateOverlay()`，下载阶段点 X / 遮罩 / Esc 立即关弹窗并中止下载（`updRun` 代次防止取消后弹失败或触发安装）。
+- **多开仅提示一次**：`AppState.primary_instance` 记录首实例，新命令 `is_primary_instance`；`autoCheckUpdate()` 仅在首个实例自动检查并弹出更新提示，后开的窗口静默跳过，手动检查更新不受影响。
+- **工具栏「智能解压」主按钮**：`index.html` 在「打开」后新增 `#btnSmartExtract`（`tb primary tb-smart`，托盘箭头 + 星光图标，鼠标悬停星光闪烁），点击调用 `startSmartExtract()`（单根项目解到压缩包所在目录，多根解到同名文件夹）；原「解压到」`#btnExtract` 去掉 `primary` 改为普通白色按钮，行为不变。
+- **验证**：`cargo test --release --features custom-protocol update::tests` 8 项通过；Playwright `_tmp/test_autoupdate.py` 18 项、`_tmp/test_smart_btn.py` 16 项、`_tmp/test_ctx_menu.py` 45 项（回归）全部通过。
+- **版本与打包**：1.3.8 → 1.3.9（Cargo / tauri.conf / `APP_VERSION` / nsi / iss / webinstaller / 安装界面稿 / docs 官网 / README / update_manifest 示例）；`bake_ui.py` 重烘安装位图（版本 1.3.9）；`cargo build --release --features custom-protocol` → `BunnyZip/BunnyZip.exe`（49,972,224 B，sha256 15b98002…，内嵌页面已确认为 1.3.9）；ISCC → `BunnyZip/BunnyZip-Setup-1.3.9.exe`（30,591,110 B，sha256 dd6704fb…，ProductVersion 1.3.9）；旧 `BunnyZip-Setup-1.3.8.exe` 移出仓库；`docs/update/latest.json` 更新为 1.3.9。

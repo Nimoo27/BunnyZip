@@ -458,6 +458,14 @@
   }
   .tb-open:hover > svg:not(.caret) .fd-ln{ opacity: 1; transform: none; }
   .tb-open > svg:not(.caret) .fd-ln.l2{ transition-delay: .12s; }
+  /* 智能解压：箭头落入托盘，右上角星光一闪 */
+  .tb-smart:hover > svg:not(.caret){ animation: tbSink .42s cubic-bezier(.3,1.2,.4,1); }
+  .tb-smart .spark{ transform-origin: center; }
+  .tb-smart:hover .spark{ animation: sparkTwinkle .56s ease; }
+  @keyframes sparkTwinkle{
+    0%, 100%{ opacity: 1; transform: none; }
+    45%{ opacity: .45; transform: scale(.55) rotate(90deg); }
+  }
   /* 解压到：下压挤扁再回弹（箭头落入托盘） */
   .tb-extract:hover > svg:not(.caret){ animation: tbSink .42s cubic-bezier(.3,1.2,.4,1); }
   @keyframes tbSink{
@@ -2434,7 +2442,11 @@
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4.2c.7 0 1.3.3 1.8.8l1.2 1.2h5.8A2.5 2.5 0 0 1 21 9.5v8A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5v-10Z"/><path class="fd-ln l1" d="M8.5 11h7"/><path class="fd-ln l2" d="M8.5 15h4.5"/></svg>
           <span>打开</span>
         </button>
-        <button class="tb primary tb-extract" id="btnExtract" title="解压到指定文件夹">
+        <button class="tb primary tb-smart" id="btnSmartExtract" title="智能解压（自动选择解压位置）">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3.5v10.8m0 0 4-4m-4 4-4-4"/><path d="M4 16.8v1.7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-1.7"/><path class="spark" d="M18.6 3.2v3.4M16.9 4.9h3.4"/></svg>
+          <span>智能解压</span>
+        </button>
+        <button class="tb tb-extract" id="btnExtract" title="解压到指定文件夹">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m0 0 4.5-4.5M12 14 7.5 9.5M4 19.5h16"/></svg>
           <span>解压到</span>
           <svg class="caret" width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
@@ -3219,7 +3231,7 @@
   const ARCHIVE_BOX_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7Z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/></svg>';
   const LOCK_ICON = '<svg class="lock" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 
-  const APP_VERSION = '1.3.8';
+  const APP_VERSION = '1.3.9';
 
   /* ---------- 密码框：自定义显示/隐藏按钮（替代 WebView2 原生图标，暗色可见、失焦不消失） ---------- */
   const ICON_EYE = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -4180,6 +4192,7 @@
   });
 
   // 独立进度小窗控制（解压 / 压缩 / 更新 / 测试 / 打开）
+  document.getElementById('btnSmartExtract').addEventListener('click', () => startSmartExtract());
   document.getElementById('btnExtract').addEventListener('click', () => startExtract(false));
   document.getElementById('btnExtract2').addEventListener('click', () => startExtract(true));
 
@@ -4603,7 +4616,7 @@
       }
       if (editing) return;
       closeAllMenus();
-      if (!updBusy) document.getElementById('infoOverlay').classList.remove('show');
+      closeUpdateOverlay();
       return;
     }
     if (editing) return;
@@ -5477,8 +5490,8 @@
     }
     infoOverlay.classList.add('show');
   }
-  document.getElementById('infoClose').addEventListener('click', () => { if (!updBusy) infoOverlay.classList.remove('show'); });
-  overlayCloseOnBackdrop(infoOverlay, () => { if (!updBusy) infoOverlay.classList.remove('show'); });
+  document.getElementById('infoClose').addEventListener('click', () => { closeUpdateOverlay(); });
+  overlayCloseOnBackdrop(infoOverlay, () => { closeUpdateOverlay(); });
   /* ---------- 设置 ---------- */
   const settingsOverlay = document.getElementById('settingsOverlay');
   function setUiOption(key, on){
@@ -6197,6 +6210,21 @@
   /* ---------- 自动更新（GitHub Releases） ---------- */
   let updBusy = false;
   let updInfo = null;
+  let updPhase = '';
+  let updRun = 0;
+  // 更新弹窗右上角 X / 点遮罩 / Esc：下载中则取消下载并立刻关闭，其余情况直接关闭
+  function closeUpdateOverlay(){
+    if (updBusy && updPhase === 'download'){ cancelUpdateDownload(); return; }
+    infoOverlay.classList.remove('show');
+  }
+  function cancelUpdateDownload(){
+    updRun += 1; // 让仍在途的下载/安装回调全部失效
+    updBusy = false;
+    updInfo = null;
+    updPhase = '';
+    infoOverlay.classList.remove('show');
+    try { invoke('cancel_update_download'); } catch (e) {}
+  }
   function updSize(bytes){
     const b = Number(bytes) || 0;
     if (b >= 1073741824) return (b / 1073741824).toFixed(2) + ' GB';
@@ -6244,6 +6272,7 @@
   function updFail(r, msg){
     updBusy = false;
     updInfo = null;
+    updPhase = '';
     const html =
       '<div class="upd"><div class="upd-ic">' + ICON_UP_NEW + '</div>' +
         '<div><div class="upd-t">更新没有完成</div>' +
@@ -6264,11 +6293,15 @@
     if (updBusy || !invoke) return;
     updBusy = true;
     updInfo = r;
+    updPhase = 'download';
+    const run = ++updRun;
     renderUpdateProgress(r, 0, r.asset_size || 0);
     let p = null;
     try { p = invoke('download_update', { url: r.asset_url, name: r.asset_name, sha256: r.sha256 || '' }); }
     catch (e) { updFail(r, String(e)); return; }
     Promise.resolve(p).then((path) => {
+      if (run !== updRun) return; // 已取消
+      updPhase = 'install';
       infoTitle.textContent = '正在安装更新';
       infoBody.innerHTML =
         '<div class="upd"><div class="upd-ic ok">' + ICON_UP_OK + '</div>' +
@@ -6277,7 +6310,10 @@
         '</div>' +
         '<div class="about-note">如果弹出权限确认窗口，请点击「是」允许安装。</div>';
       return invoke('install_update', { path: String(path || '') });
+    }).then(() => {
+      // 安装程序已启动，当前进程即将退出；弹窗保持到进程结束
     }).catch((e) => {
+      if (run !== updRun) return; // 用户已取消：不再弹失败提示
       updFail(r, String((e && e.message) || e));
     });
   }
@@ -6309,6 +6345,10 @@
     if (updAutoAttempts >= 3) return;
     updAutoAttempts += 1;
     try {
+      // 多开时只有首个（主）实例自动提示更新；后开的窗口静默跳过，避免每个窗口都弹一次
+      let primary = true;
+      try { primary = await invoke('is_primary_instance'); } catch (e) {}
+      if (primary === false) return;
       const r = await invoke('check_update');
       if (r && r.has_update && !updBusy) renderUpdateAvailable(r);
     } catch (e) {

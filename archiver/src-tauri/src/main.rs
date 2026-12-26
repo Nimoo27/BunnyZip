@@ -38,6 +38,8 @@ struct AppState {
     progress_from_hidden: Mutex<bool>,
     /// 启动时是否为 CLI 隐藏流程；一旦主窗口因交互需要被显式展示（前置失败/取消）就置 false
     cli_hidden_origin: Mutex<bool>,
+    /// 是否为多开时的首个（主）实例：只有主实例启动后自动提示更新，其它实例静默跳过
+    primary_instance: bool,
 }
 
 fn parse_conflict(s: Option<&str>) -> sevenz::Conflict {
@@ -2290,6 +2292,18 @@ async fn check_update() -> Result<update::UpdateCheck, String> {
         .map_err(|e| format!("检查更新线程异常：{}", e))?
 }
 
+/// 多开时只有首个实例自动提示新版本（避免每个窗口都弹一次更新提醒）
+#[tauri::command]
+fn is_primary_instance(state: State<AppState>) -> bool {
+    state.primary_instance
+}
+
+/// 用户关闭「正在更新」弹窗时中止下载
+#[tauri::command]
+fn cancel_update_download() {
+    update::cancel_download();
+}
+
 #[tauri::command]
 async fn download_update(
     app: AppHandle,
@@ -2474,7 +2488,8 @@ fn main() {
     // 多实例：第一个实例用默认 WebView2 数据目录；已有实例运行时，新实例改用独立数据目录
     let mut context = tauri::generate_context!();
     let mut instance_dirs: Vec<PathBuf> = Vec::new();
-    if another_instance_running() {
+    let secondary_instance = another_instance_running();
+    if secondary_instance {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis())
@@ -2504,6 +2519,7 @@ fn main() {
             progress_result: Mutex::new(None),
             progress_from_hidden: Mutex::new(false),
             cli_hidden_origin: Mutex::new(start_hidden),
+            primary_instance: !secondary_instance,
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -2586,6 +2602,8 @@ fn main() {
             check_update,
             download_update,
             install_update,
+            cancel_update_download,
+            is_primary_instance,
             open_external
         ])
         .run(context);
