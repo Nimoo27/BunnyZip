@@ -88,7 +88,7 @@
   body{ user-select: none; -webkit-user-select: none; }
   input, textarea, select, [contenteditable="true"]{ user-select: text; -webkit-user-select: text; }
   .insp-note-text, .insp-note-body, .about-note, .upd-notes, .result-list, .pwd-msg,
-  .conflict-list, .upd-body, .rename-input{ user-select: text; -webkit-user-select: text; }
+  .conflict-list, .upd-body, .rename-input, .prop-list{ user-select: text; -webkit-user-select: text; }
   button{ font-family: inherit; }
 
   /* ---------- 滚动条：细圆角滑块、透明轨道，悬停加粗提亮 ---------- */
@@ -1364,6 +1364,24 @@
     border-radius: 5px;
     padding: 2px 8px;
   }
+  .prop-list{ display: flex; flex-direction: column; }
+  .prop-row{
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 7px 2px;
+    font-size: 12.5px;
+    border-bottom: 1px solid var(--border);
+  }
+  .prop-row:last-child{ border-bottom: none; }
+  .prop-row .k{ color: var(--text-3); flex-shrink: 0; }
+  .prop-row .v{
+    color: var(--text);
+    text-align: right;
+    word-break: break-all;
+    font-variant-numeric: tabular-nums;
+  }
 
   /* ---------- 右键菜单 ---------- */
   .ctx{
@@ -1396,6 +1414,7 @@
   .ctx-item.danger{ color: #ff6b6e; }
   .ctx-item.danger svg{ color: #ff6b6e; }
   .ctx-sep{ height: 1px; background: var(--border); margin: 5px 6px; }
+  .ctx-item.disabled{ opacity: .38; pointer-events: none; }
 
   /* ---------- 弹窗 ---------- */
   .overlay{
@@ -3009,50 +3028,48 @@
 
   <!-- 右键菜单 -->
   <div class="ctx" id="ctx">
-    <div class="ctx-item">
+    <div class="ctx-item" data-act="extract-here">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m0 0 4.5-4.5M12 14 7.5 9.5M4 19.5h16"/></svg>
-      解压到当前文件夹
+      <span class="ctx-label">解压到当前文件夹</span>
     </div>
-    <div class="ctx-item">
+    <div class="ctx-item" data-act="extract-to">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.2A2.2 2.2 0 0 1 5.2 5h4.1c.7 0 1.4.3 1.9.9l1 1.1h6.6A2.2 2.2 0 0 1 21 9.2v7.6a2.2 2.2 0 0 1-2.2 2.2H5.2A2.2 2.2 0 0 1 3 16.8V7.2Z"/><path d="M12 12v5m0 0 2.2-2.2M12 17l-2.2-2.2"/></svg>
-      解压到 “项目素材_2026/”
+      <span class="ctx-label" id="ctxExtractTo">解压到 “项目素材_2026/”</span>
     </div>
-    <div class="ctx-sep"></div>
-    <div class="ctx-item">
+    <div class="ctx-item" data-act="open-with">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 9 5 3-5 3V9Z"/></svg>
-      用默认程序打开
-      <span class="hint">Enter</span>
+      <span class="ctx-label" id="ctxOpen">用默认程序打开</span>
+      <span class="hint" id="ctxOpenHint">Enter</span>
     </div>
-    <div class="ctx-item">
+    <div class="ctx-item" data-act="add">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7Z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/></svg>
-      添加到压缩包…
+      <span class="ctx-label">添加到压缩包…</span>
     </div>
-    <div class="ctx-item">
+    <div class="ctx-item" data-act="rename">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L18 10l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg>
-      重命名
+      <span class="ctx-label">重命名</span>
       <span class="hint">F2</span>
     </div>
-    <div class="ctx-item">
+    <div class="ctx-item" data-act="newfolder">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.2A2.2 2.2 0 0 1 5.2 5h4.1c.7 0 1.4.3 1.9.9l1 1.1h6.6A2.2 2.2 0 0 1 21 9.2v7.6a2.2 2.2 0 0 1-2.2 2.2H5.2A2.2 2.2 0 0 1 3 16.8V7.2Z"/><path d="M12 11.5v5M9.5 14h5"/></svg>
-      新建文件夹
+      <span class="ctx-label">新建文件夹</span>
     </div>
-    <div class="ctx-item">
+    <div class="ctx-item" data-act="copy">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
-      复制
+      <span class="ctx-label">复制</span>
       <span class="hint">Ctrl C</span>
     </div>
-    <div class="ctx-item">
+    <div class="ctx-item" data-act="copypath">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2"/><path d="M14 11a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/></svg>
-      复制路径
+      <span class="ctx-label">复制路径</span>
     </div>
-    <div class="ctx-sep"></div>
-    <div class="ctx-item danger">
+    <div class="ctx-item danger" data-act="delete">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5"/></svg>
-      删除
+      <span class="ctx-label">删除</span>
     </div>
-    <div class="ctx-item">
+    <div class="ctx-item" data-act="props">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></svg>
-      属性
+      <span class="ctx-label">属性</span>
     </div>
   </div>
 
@@ -3202,7 +3219,7 @@
   const ARCHIVE_BOX_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7Z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/></svg>';
   const LOCK_ICON = '<svg class="lock" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 
-  const APP_VERSION = '1.3.7';
+  const APP_VERSION = '1.3.8';
 
   /* ---------- 密码框：自定义显示/隐藏按钮（替代 WebView2 原生图标，暗色可见、失焦不消失） ---------- */
   const ICON_EYE = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -3876,13 +3893,10 @@
       for (let attempt = 0; ; attempt++){
         try {
           await invoke('open_entry', { path, password: pw });
-          if (direct){
-            toast('已用默认程序打开 ' + short);
-          } else {
+          if (!direct){
             // 默认程序窗口已拉起：进度小窗立刻消失并回到主界面
             await progwin.finish({ ok: true, title: '已打开', sub: short, elapsed: (performance.now() - t0) / 1000, dest: '' });
             await progwin.close();
-            toast('已用默认程序打开 ' + short);
           }
           // 密码刚解锁：网格里的图片缩略图用后端新缓存的密码重试
           if (state.archive && state.archive.encrypted) retryThumbs();
@@ -3920,24 +3934,249 @@
     }
   }
 
-  // 右键菜单
+  // 右键菜单（压缩包内条目 / 空白处）
   const ctx = document.getElementById('ctx');
-  document.getElementById('rows').addEventListener('contextmenu', (e) => {
+  function closeCtx(){ ctx.classList.remove('show'); }
+  function selectedRows(){ return currentRows().filter(r => r.classList.contains('selected')); }
+  function ctxItem(act){ return ctx.querySelector('.ctx-item[data-act="' + act + '"]'); }
+  function updateCtxMenu(){
+    const sel = selectedRows();
+    const info = state.archive;
+    if (!info) return;
+    const toEl = document.getElementById('ctxExtractTo');
+    if (toEl) toEl.textContent = '解压到 \u201c' + (archiveStem(info.name) || '解压文件') + '/\u201d';
+    const single = sel.length === 1 ? sel[0] : null;
+    const isFolder = !!(single && single.dataset.kind === 'folder');
+    const openEl = document.getElementById('ctxOpen');
+    if (openEl) openEl.textContent = isFolder ? '打开文件夹' : '用默认程序打开';
+    const openHint = document.getElementById('ctxOpenHint');
+    if (openHint) openHint.style.display = isFolder ? 'none' : '';
+    const setEnabled = (act, on) => {
+      const el = ctxItem(act);
+      if (el) el.classList.toggle('disabled', !on);
+    };
+    setEnabled('open-with', sel.length === 1);
+    setEnabled('rename', sel.length > 0);
+    setEnabled('copy', sel.length > 0);
+    setEnabled('copypath', sel.length > 0);
+    setEnabled('delete', sel.length > 0);
+  }
+  function extractFromCtx(dest, paths){
+    if (extracting || compressing){ toast('正在处理中，请稍候'); return; }
+    runExtract(dest, undefined, paths.length ? paths : undefined);
+  }
+  function runCtxAction(act){
+    const info = state.archive;
+    if (!info) return;
+    const sel = selectedRows();
+    const paths = sel.map(r => r.dataset.path).filter(Boolean);
+    const dir = dirOf(info.path);
+    switch (act){
+      case 'extract-here':
+        extractFromCtx(dir, paths);
+        return;
+      case 'extract-to': {
+        const sep = dir.includes('\\') && !dir.includes('/') ? '\\' : '/';
+        extractFromCtx(dir.replace(/[\\/]+$/, '') + sep + (archiveStem(info.name) || '解压文件'), paths);
+        return;
+      }
+      case 'open-with': {
+        if (sel.length !== 1) return;
+        const row = sel[0];
+        if (row.dataset.kind === 'folder') goToPath(row.dataset.path);
+        else if (row.dataset.path) openEntry(row.dataset.path);
+        return;
+      }
+      case 'add': addToArchive(); return;
+      case 'rename': renameSelected(); return;
+      case 'newfolder': newFolderInArchive(); return;
+      case 'copy': copySelection(); return;
+      case 'copypath': runAction({ id: 'copypath' }); return;
+      case 'delete': deleteFromArchive(); return;
+      case 'props': showEntryProps(); return;
+    }
+  }
+  // 在压缩包内新建空文件夹（后端 archive_mkdir 写入目录条目）
+  async function newFolderInArchive(){
+    if (!state.archive){ toast('请先打开一个压缩包'); return; }
+    if (!invoke){ toast('需要在应用内运行'); return; }
+    if (extracting || compressing){ toast('正在处理中，请稍候'); return; }
+    const keepPath = currentPath;
+    const loc = keepPath ? keepPath.replace(/\//g, ' › ') : '根目录';
+    const entered = await askDialog({ title: '新建文件夹', message: '在 ' + loc + ' 中创建文件夹', input: true, password: false, okText: '创建' });
+    if (entered === null) return;
+    const nm = String(entered).trim();
+    if (!nm){ toast('请输入文件夹名称'); return; }
+    if (nm === '.' || nm === '..' || nm.endsWith('.') || nm.endsWith(' ')){ toast('文件夹名称无效'); return; }
+    if (/[\\/:*?"<>|]/.test(nm) || Array.from(nm).some(ch => ch.charCodeAt(0) < 32)){ toast('文件夹名称不能包含 \\ / : * ? " < > | 等字符'); return; }
+    const base = state.archive.name;
+    const t0 = performance.now();
+    compressing = true;
+    await progwin.open({
+      kind: 'update',
+      sub: base + ' · 新建文件夹 ' + nm,
+      canCancel: true,
+      dest: dirOf(state.archive.path),
+      theme: resolveTheme(appSettings.theme),
+    });
+    let pw = null;
+    try {
+      for (let attempt = 0; ; attempt++){
+        try {
+          const info = await invoke('archive_mkdir', { dir: keepPath, name: nm, password: pw });
+          loadArchive(info, keepPath);
+          const target = keepPath ? keepPath + '/' + nm : nm;
+          const list = currentRows();
+          const nr = list.find(r => r.dataset.path === target && r.dataset.kind === 'folder');
+          if (nr){ nr.classList.add('selected'); lastIndex = list.indexOf(nr); updateSelInfo(); }
+          await progwin.finish({ ok: true, title: '已新建文件夹', sub: nm, elapsed: (performance.now() - t0) / 1000, dest: dirOf(info.path) });
+          break;
+        } catch (e) {
+          const msg = String(e);
+          if (msg.includes('已取消')){
+            await progwin.finish({ ok: false, title: '已取消', sub: '操作已取消', detail: '' });
+            break;
+          }
+          if (msg.includes('密码') && attempt < 8){
+            await progwin.promptShow();
+            const pwd = await askPassword('输入密码', pw ? '密码错误，请重新输入' : '该压缩包已加密，请输入密码');
+            if (pwd !== null){
+              if (lastPwdSaveChecked && state.archive){
+                try { await invoke('pw_save', { id: null, title: state.archive.name, password: pwd }); } catch (err) {}
+              }
+              pw = pwd;
+              await progwin.promptResume();
+              continue;
+            }
+            await progwin.promptResume();
+            await progwin.finish({ ok: false, title: '新建文件夹失败', sub: msg, detail: msg });
+            break;
+          }
+          await progwin.finish({ ok: false, title: '新建文件夹失败', sub: msg, detail: msg });
+          break;
+        }
+      }
+    } finally {
+      compressing = false;
+    }
+  }
+  // 属性：优先显示选中项，其次多选合计，未选中时显示压缩包属性
+  function showEntryProps(){
+    const info = state.archive;
+    if (!info){ toast('请先打开一个压缩包'); return; }
+    const entries = info.entries || [];
+    const sel = selectedRows();
+    const findEntry = (row) => entries.find(e => e.path === row.dataset.path && (row.dataset.index == null || String(e.index) === row.dataset.index)) || entries.find(e => e.path === row.dataset.path);
+    const listHtml = (pairs) => '<div class="prop-list">' + pairs.map(p => '<div class="prop-row"><span class="k">' + p[0] + '</span><span class="v">' + esc(String(p[1])) + '</span></div>').join('') + '</div>';
+    const rate = (size, packed) => (size > 0 && packed > 0) ? Math.max(0, Math.min(100, Math.round((1 - packed / size) * 100))) + '%' : '—';
+    let title = '属性';
+    let body = '';
+    if (sel.length === 1){
+      const row = sel[0];
+      const e = findEntry(row) || {};
+      const isDir = row.dataset.kind === 'folder' || !!e.is_dir;
+      const name = row.dataset.name || e.name || '';
+      const parent = (row.dataset.path || '').split('/').slice(0, -1).join('/');
+      const size = Number(e.size) || 0, packed = Number(e.packed) || 0;
+      const typeCell = row.querySelector('.cell.type');
+      title = '属性';
+      const pairs = [
+        ['名称', name],
+        ['位置', info.name + (parent ? ' › ' + parent.replace(/\//g, ' › ') : ' › 根目录')],
+        ['类型', isDir ? '文件夹' : (e.name ? typeName(e.name) : (typeCell ? typeCell.textContent : '文件'))],
+      ];
+      if (!isDir){
+        pairs.push(['原始大小', fmtBytes(size)]);
+        pairs.push(['压缩后大小', packed > 0 ? fmtBytes(packed) : '—']);
+        pairs.push(['压缩率', rate(size, packed)]);
+        const sm = splitMethod(e.method || '', !!e.encrypted, info.format);
+        if (sm.method && sm.method !== '—') pairs.push(['压缩方式', sm.method]);
+        if (e.encrypted || (sm.enc && sm.enc !== '—')) pairs.push(['加密算法', sm.enc || '已加密']);
+        if (e.crc) pairs.push(['CRC 校验', fmtCrc(e.crc)]);
+        if (e.attrib) pairs.push(['属性', fmtAttrib(e.attrib)]);
+        if (e.mtime) pairs.push(['修改时间', fmtDate(e.mtime)]);
+        if (e.comment) pairs.push(['备注', e.comment]);
+        if (e.host_os) pairs.push(['附加信息', e.host_os]);
+      } else if (e.mtime){
+        pairs.push(['修改时间', fmtDate(e.mtime)]);
+      }
+      pairs.push(['所在压缩包', info.name]);
+      pairs.push(['压缩包路径', info.path]);
+      body = listHtml(pairs);
+    } else if (sel.length > 1){
+      let files = 0, dirs = 0, size = 0, packed = 0;
+      sel.forEach(r => {
+        const e = findEntry(r) || {};
+        if (r.dataset.kind === 'folder' || e.is_dir){ dirs++; return; }
+        files++; size += Number(e.size) || 0; packed += Number(e.packed) || 0;
+      });
+      title = '属性';
+      body = listHtml([
+        ['已选中', sel.length + ' 个项目'],
+        ['文件', files + ' 个文件' + (dirs ? ' · ' + dirs + ' 个文件夹' : '')],
+        ['原始大小', fmtBytes(size)],
+        ['压缩后大小', packed > 0 ? fmtBytes(packed) : '—'],
+        ['压缩率', rate(size, packed)],
+        ['所在压缩包', info.name],
+        ['压缩包路径', info.path],
+      ]);
+    } else {
+      let files = 0, dirs = 0;
+      entries.forEach(e => { if (e.is_dir) dirs++; else files++; });
+      title = '压缩包属性';
+      body = listHtml([
+        ['名称', info.name],
+        ['路径', info.path],
+        ['格式', info.format],
+        ['文件', files + ' 个文件 · ' + dirs + ' 个文件夹'],
+        ['原始大小', fmtBytes(info.total_size || 0)],
+        ['压缩后大小', fmtBytes(info.packed_size || 0)],
+        ['压缩率', rate(info.total_size || 0, info.packed_size || 0)],
+        ['加密', info.encrypted ? '已加密' : '未加密'],
+        ['分卷', info.volumes > 0 ? info.volumes + ' 个分卷' : '无'],
+        ['压缩包注释', info.comment || '无'],
+      ]);
+    }
+    infoTitle.textContent = title;
+    infoBody.innerHTML = body;
+    infoOverlay.classList.add('show');
+  }
+  document.querySelector('.filearea').addEventListener('contextmenu', (e) => {
     e.preventDefault();
+    if (!state.archive) return;
+    const row = e.target.closest('.row');
+    if (row && row.dataset.path != null && row.dataset.kind){
+      if (!row.classList.contains('selected')){
+        const list = currentRows();
+        list.forEach(r => r.classList.remove('selected'));
+        row.classList.add('selected');
+        lastIndex = list.indexOf(row);
+        updateSelInfo();
+      }
+    } else {
+      clearSelection();
+    }
+    updateCtxMenu();
+    ctx.classList.add('show');
     const w = ctx.offsetWidth || 224;
     const h = ctx.offsetHeight || 280;
     let x = e.clientX, y = e.clientY;
-    if (x + w > window.innerWidth - 8) x = window.innerWidth - w - 8;
-    if (y + h > window.innerHeight - 8) y = window.innerHeight - h - 8;
+    if (x + w > window.innerWidth - 8) x = Math.max(8, window.innerWidth - w - 8);
+    if (y + h > window.innerHeight - 8) y = Math.max(8, window.innerHeight - h - 8);
     ctx.style.left = x + 'px';
     ctx.style.top = y + 'px';
-    ctx.classList.add('show');
   });
   document.addEventListener('click', (e) => {
     if (!ctx.contains(e.target)) ctx.classList.remove('show');
   });
-  ctx.querySelectorAll('.ctx-item').forEach(it => {
-    it.addEventListener('click', () => ctx.classList.remove('show'));
+  window.addEventListener('blur', closeCtx);
+  window.addEventListener('resize', closeCtx);
+  ctx.addEventListener('click', (e) => {
+    const it = e.target.closest('.ctx-item');
+    if (!it || !ctx.contains(it)) return;
+    closeCtx();
+    if (it.classList.contains('disabled')) return;
+    runCtxAction(it.dataset.act);
   });
 
   // 独立进度小窗控制（解压 / 压缩 / 更新 / 测试 / 打开）
@@ -4350,6 +4589,7 @@
       }
     }
     if (e.key === 'Escape'){
+      if (ctx.classList.contains('show')){ closeCtx(); return; }
       if (assocOverlay && assocOverlay.classList.contains('show')){ closeAssocDialog(null); return; }
       if (settingsOverlay && settingsOverlay.classList.contains('show')){ closeSettings(); return; }
       if (encryptOverlay && encryptOverlay.classList.contains('show')){ closeEncrypt(); return; }
@@ -6569,7 +6809,6 @@
         const info = await invoke('open_archive', { path, password: pw });
         loadArchive(info);
         refreshRecent();
-        toast('已打开 ' + info.name + ' · ' + info.format);
         return true;
       } catch (e) {
         const msg = String(e);

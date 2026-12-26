@@ -6,7 +6,7 @@
 ; =====================================================================
 
 #define AppName "BunnyZip"
-#define AppVersion "1.3.7"
+#define AppVersion "1.3.8"
 #define AppExe "BunnyZip.exe"
 #define AppPublisher "BunnyZip"
 #define AppGUID "{B7D9A3E1-6C2F-4E8A-9B71-2F5C8D0A1E35}"
@@ -60,8 +60,8 @@ LZMAUseSeparateProcess=yes
 CloseApplications=no
 RestartApplications=no
 SetupLogging=yes
-VersionInfoVersion=1.3.7.0
-VersionInfoProductVersion=1.3.7
+VersionInfoVersion=1.3.8.0
+VersionInfoProductVersion=1.3.8
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} 安装程序
 VersionInfoProductName={#AppName}
@@ -521,7 +521,7 @@ begin
   ExtractTemporaryFile('u_p100.png');
 
   UIForm := CreateCustomForm(600, 323, False, False);
-  UIForm.Caption := 'BunnyZip 1.3.7 安装';
+  UIForm.Caption := 'BunnyZip 1.3.8 安装';
   UIForm.Color := COLOR_WHITE;
   UIForm.BorderStyle := bsSingle;
   UIForm.BorderIcons := [biSystemMenu, biMinimize];

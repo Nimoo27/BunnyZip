@@ -12,7 +12,7 @@
   <Identity
     Name="Rin75.BunnyZip.Shell"
     Publisher="CN=BunnyZip"
-    Version="1.2.1.0"
+    Version="1.2.2.0"
     ProcessorArchitecture="x64" />
 
   <Properties>
@@ -60,10 +60,10 @@
         <desktop4:Extension Category="windows.fileExplorerContextMenus">
           <desktop4:FileExplorerContextMenus>
             <desktop5:ItemType Type="*">
+              <desktop5:Verb Id="BunnyZipExtractSmart" Clsid="7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B08" />
               <desktop5:Verb Id="BunnyZipOpen" Clsid="7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B01" />
               <desktop5:Verb Id="BunnyZipExtractHere" Clsid="7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B02" />
               <desktop5:Verb Id="BunnyZipExtractTo" Clsid="7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B03" />
-              <desktop5:Verb Id="BunnyZipExtractSmart" Clsid="7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B08" />
               <desktop5:Verb Id="BunnyZipCompress" Clsid="7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B04" />
               <desktop5:Verb Id="BunnyZipQuick7z" Clsid="7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B05" />
               <desktop5:Verb Id="BunnyZipQuickZip" Clsid="7B1E2C4A-9D3F-4A6B-8E51-2F4C6D8A1B06" />

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>BunnyZip 1.3.7 安装</title>
+<title>BunnyZip 1.3.8 安装</title>
 <style>
   @font-face { font-family: "HarmonyOS Sans SC"; src: url("fonts/HarmonyOS_SansSC_Regular.ttf"); font-weight: 400 500; }
   @font-face { font-family: "HarmonyOS Sans SC"; src: url("fonts/HarmonyOS_SansSC_Bold.ttf"); font-weight: 600 700; }
@@ -161,7 +161,7 @@
 
     if (mode === 'install') {
       if (page === 'welcome') {
-        title = '欢迎使用 BunnyZip 1.3.7';
+        title = '欢迎使用 BunnyZip 1.3.8';
         bodyHtml = `<p>现代、美观、简洁、轻快的压缩工具<br>支持ZIP、7Z、RAR等主流格式</p><p style="margin-top:16px">点击「下一步」开始安装</p>`;
         footHtml = `<div class="b-foot" style="justify-content:space-between"><button class="btn b-cancel" onclick="actClose()">取消</button><button class="btn btn-blue b-primary" onclick="actGotoDir()">立即安装</button></div>`;
       } else if (page === 'dir') {
@@ -214,7 +214,7 @@
       }
     }
 
-    const titleText = mode === 'install' ? 'BunnyZip 1.3.7 安装' : '卸载 BunnyZip';
+    const titleText = mode === 'install' ? 'BunnyZip 1.3.8 安装' : '卸载 BunnyZip';
     document.getElementById('app').innerHTML = `<div class="win">
       <div class="titlebar" id="titlebar"><img src="icon.png" alt=""><span>${titleText}</span>
         <div class="tbtns"><div class="tb" id="tbMin">&#8210;</div><div class="tb" id="tbMax">&#9633;</div><div class="tb close" id="tbClose">&#10005;</div></div></div>

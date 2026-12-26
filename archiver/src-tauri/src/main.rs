@@ -1776,6 +1776,134 @@ async fn archive_rename(
     finish_archive_update(&state, &archive_path, &tmp, pw.as_deref())
 }
 
+/// 在压缩包内新建空文件夹：把临时空目录按目标内部路径写入（update_ext 的 add_mapped）
+#[tauri::command]
+async fn archive_mkdir(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    dir: String,
+    name: String,
+    password: Option<String>,
+) -> Result<ArchiveInfo, String> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err("文件夹名称不能为空".into());
+    }
+    if name == "." || name == ".." {
+        return Err("文件夹名称无效".into());
+    }
+    if name.ends_with('.') || name.ends_with(' ') {
+        return Err("文件夹名称不能以点或空格结尾".into());
+    }
+    if name
+        .chars()
+        .any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
+    {
+        return Err("文件夹名称包含非法字符（不能包含 \\ / : * ? \" < > |）".into());
+    }
+    let parent = dir.trim_matches('/').to_string();
+    let (archive_path, pw, rel) = {
+        let g = state.archive.lock().unwrap();
+        let ar = g.as_ref().ok_or_else(|| "没有打开的压缩包".to_string())?;
+        reject_split_archive(ar)?;
+        if !parent.is_empty() {
+            let mut acc = String::new();
+            for seg in parent.split('/') {
+                if !acc.is_empty() {
+                    acc.push('/');
+                }
+                acc.push_str(seg);
+                if let Some(e) = ar.entries.iter().find(|e| e.path == acc) {
+                    if !e.is_dir {
+                        return Err("目标位置是文件，无法新建文件夹".into());
+                    }
+                }
+            }
+        }
+        let rel = if parent.is_empty() {
+            name.clone()
+        } else {
+            format!("{}/{}", parent, name)
+        };
+        let cl = rel.to_lowercase();
+        if ar.entries.iter().any(|e| {
+            let p = e.path.to_lowercase();
+            p == cl || p.starts_with(&format!("{}/", cl))
+        }) {
+            return Err(format!("已存在同名文件或文件夹：{}", name));
+        }
+        (
+            ar.path.clone(),
+            ar.password().map(|s| s.to_string()),
+            rel,
+        )
+    };
+    let mut archive = state
+        .archive
+        .lock()
+        .unwrap()
+        .take()
+        .ok_or_else(|| "没有打开的压缩包".to_string())?;
+    if password.is_some() {
+        archive.set_password(password);
+    }
+    let tmp = archive_tmp_path(&archive_path, "bunnytmp");
+    let _ = std::fs::remove_file(&tmp);
+    let cancel = Arc::new(AtomicBool::new(false));
+    *state.cancel.lock().unwrap() = Some(cancel.clone());
+    let app2 = app.clone();
+    let tmp2 = tmp.clone();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let stage = std::env::temp_dir()
+        .join("BunnyZip")
+        .join(format!("mkdir-{}-{}", std::process::id(), nanos));
+    let res = match tauri::async_runtime::spawn_blocking(move || {
+        let empty = stage.join(&name);
+        std::fs::create_dir_all(&empty).map_err(|e| format!("无法创建临时目录：{}", e))?;
+        let mapped = vec![(empty, rel)];
+        let r = archive.update_ext(
+            &[],
+            &mapped,
+            &[],
+            &[],
+            &tmp2,
+            cancel,
+            move |done, total, cur, out, force| {
+                let _ = app2.emit(
+                    "compress-progress",
+                    CompressPayload {
+                        done,
+                        total,
+                        current: cur.map(|s| s.to_string()),
+                        out,
+                        force,
+                        pct: None,
+                        phase: None,
+                    },
+                );
+            },
+        );
+        let _ = std::fs::remove_dir_all(&stage);
+        drop(archive);
+        r
+    })
+    .await
+    {
+        Ok(r) => r,
+        Err(e) => Err(format!("新建文件夹线程异常：{}", e)),
+    };
+    *state.cancel.lock().unwrap() = None;
+    if let Err(e) = res {
+        let _ = std::fs::remove_file(&tmp);
+        restore_archive(&state, &archive_path, pw.as_deref());
+        return Err(e);
+    }
+    finish_archive_update(&state, &archive_path, &tmp, pw.as_deref())
+}
+
 #[tauri::command]
 async fn archive_paste(
     app: AppHandle,
@@ -2452,6 +2580,7 @@ fn main() {
             delete_archive,
             archive_rename,
             archive_paste,
+            archive_mkdir,
             repair_archive,
             scan_archive,
             check_update,

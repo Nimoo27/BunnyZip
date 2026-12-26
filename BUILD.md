@@ -253,3 +253,16 @@ cargo test --release --bin bunnyzip update::tests::compares_versions
 - **验证**：`cargo test --release --features custom-protocol update::tests` 离线断言全过（版本比较、安装包名校验、清单解析、Atom 解析与 HTML→文本、实体解码、SHA-256）；实网 `live_atom_fallback_check` 通过（解析 v1.3.6 发布，段落与列表换行正确）。
 - **打包**：`cargo build --release --features custom-protocol` → `BunnyZip/BunnyZip.exe`（49,810,944 B）；安装界面稿改 1.3.7 后 `bake_ui.py` 重烘 `u_welcome.png` 等位图；`ISCC.exe BunnyZipInno.iss` → `BunnyZip/BunnyZip-Setup-1.3.7.exe`（30,579,413 B，VersionInfo 1.3.7.0）。
 - **版本号**：1.3.6 → 1.3.7（Cargo / tauri.conf / `APP_VERSION` / nsi / iss / webinstaller / docs 官网 / README / 安装界面设计稿）。
+
+
+## 1.3.8 压缩包内右键菜单修复、右键「智能解压」置顶、去掉打开提示
+
+> 安装包 `BunnyZip/BunnyZip-Setup-1.3.8.exe`（约 30.6 MB；`BunnyZip.exe` 为构建产物不入库）。
+
+- **压缩包内右键菜单**：`#ctx` 所有项此前只是静态标记、仅绑定“关闭菜单”，没有任何动作处理，所以点了没反应。现改为 `data-act` 驱动：右键某行先选中它（已在多选中的行保持多选），右键空白处清空选中并禁用条目级动作（用默认程序打开 / 重命名 / 复制 / 复制路径 / 删除）。`解压到当前文件夹` / `解压到 “<包名>/”` 有选中项时只解压选中项（`runExtract` 传选中路径 → `extract_selected`），无选中时解压全部；`用默认程序打开`（文件夹显示「打开文件夹」并进入目录）、`添加到压缩包…`、`重命名`（F2 行内）、`新建文件夹`、`复制`、`复制路径`、`删除`、`属性` 均接入对应动作；菜单标题「解压到 “xxx/”」按当前压缩包名用 `archiveStem` 动态生成；`Esc` / 窗口失焦 / 缩放关闭菜单。
+- **新建文件夹**：新增后端命令 `archive_mkdir(dir, name, password)`（`main.rs`）：校验名称、逐级父目录与同名冲突后，把临时空目录经 `update_ext(add_mapped)` 写成目录条目（7z / zip 均可用），失败走 `restore_archive`；前端 `newFolderInArchive()` 走进度小窗（`kind:'update'`）并支持加密包重试密码，完成后选中新目录。临时单测验证 7z/zip 写入空目录后原有文件保留，验证后已删除。
+- **属性**：`showEntryProps()` 复用 `infoOverlay`：单选显示选中条目（名称/位置/类型/原始与压缩后大小/压缩率/压缩方式/加密算法/CRC/属性/修改时间/备注/附加信息/所在压缩包），多选显示合计，未选中显示压缩包属性。
+- **右键压缩包顺序**：Win11 稀疏包 `AppxManifest.xml`（`archiver/shell` 与 `BunnyZip/shell`）的 `*` 项把 `BunnyZipExtractSmart` 提到首位，清单版本 `1.2.2.0`；`ctxmenu.rs` 传统 verb 同步为 智能解压 / 用 BunnyZip 打开 / 解压到当前文件夹 / 解压到同名文件夹。
+- **去掉底部提示**：删除打开压缩包成功后的 `已打开 <名称> · <格式>` toast（`openPath`）与打开包内文件后的 `已用默认程序打开 …` toast（`openEntry`）；失败提示、进度小窗的「已打开」标题保留。
+- **验证**：`cargo check` 通过；临时单测（7z / zip 空目录写入 + 根目录再建）通过后已删；`ctxmenu::tests::legacy_flat_shape` 通过；Playwright（msedge + mock `__TAURI__`）45 项断言全过、无控制台错误：菜单 10 项顺序与动态标签、各动作 IPC 参数、空白右键禁用规则、Esc 关闭、重命名 / 删除 / 添加 / 新建文件夹 / 属性 / 复制路径。
+- **版本与打包**：1.3.7 → 1.3.8（Cargo / tauri.conf / `APP_VERSION` / nsi / iss / webinstaller / docs 官网 / README / 安装界面稿）；`bake_ui.py` 重烘安装位图；`cargo build --release --features custom-protocol` → `BunnyZip/BunnyZip.exe`（49,757,696 B）；`ISCC.exe BunnyZipInno.iss` → `BunnyZip-Setup-1.3.8.exe`（30,571,894 B，sha256 c4b30188…）。

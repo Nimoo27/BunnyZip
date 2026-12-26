@@ -328,10 +328,10 @@ fn write_legacy(exe: &str, icon: &str) -> Result<(), String> {
     // 压缩包文件：打开 / 解压到当前文件夹 / 解压到同名文件夹（按扩展名注册，只在这些类型上出现）
     for ext in ARCHIVE_EXTS {
         for (verb, label, flag) in [
+            ("BunnyZipExtractSmart", "智能解压", "--extract-smart"),
             ("BunnyZipOpen", "用 BunnyZip 打开", "--open"),
             ("BunnyZipExtractHere", "解压到当前文件夹", "--extract-here"),
             ("BunnyZipExtractTo", "解压到同名文件夹", "--extract-to"),
-            ("BunnyZipExtractSmart", "智能解压", "--extract-smart"),
         ] {
             let key = ext_key(ext, verb);
             write_key(&key, Some(label), &[("Icon", icon)])?;
