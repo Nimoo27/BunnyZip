@@ -495,7 +495,9 @@ unsafe extern "system" fn cmd_get_icon(
     if out.is_null() {
         return E_INVALIDARG;
     }
-    let p = exe_path();
+    // Win11 新式右键菜单要求标准图标资源字符串「模块路径,-资源ID」；
+    // 只给 exe 路径不会解析图标（菜单项没有图标）。exe 内嵌图标组资源 ID 为 32512。
+    let p = format!("{},-32512", exe_path());
     dup_str(&p, out)
 }
 

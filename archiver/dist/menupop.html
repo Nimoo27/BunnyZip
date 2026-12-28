@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BunnyZip Menu</title>
+<style id="__bootStyle">
+  html, body{ margin: 0; padding: 0; width: 100%; height: 100%; background: transparent !important; overflow: hidden !important; }
+  #hostroot{ position: fixed; inset: 0; }
+</style>
+</head>
+<body>
+<div id="hostroot"></div>
+<div id="hostframe"></div>
+<script>
+(function(){
+  const slot = Number(new URLSearchParams(location.search).get('slot') || '1') || 1;
+  const tw = window.__TAURI__;
+  let lastHover = -1;
+  let lastActivity = 0;
+
+  function invoke(cmd, args){
+    try { if (tw && tw.core) return tw.core.invoke(cmd, args || {}) || Promise.resolve(); } catch (e) {}
+    return Promise.resolve();
+  }
+
+  function injectOverride(){
+    const st = document.createElement('style');
+    st.id = '__hostOverride';
+    st.textContent = `
+      html, body{
+        margin: 0 !important; padding: 0 !important; width: 100% !important; height: 100% !important;
+        background: transparent !important; overflow: hidden !important; display: block !important;
+        border: none !important; box-shadow: none !important;
+      }
+      #hostroot{ position: fixed !important; left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; z-index: 1; }
+      html body #hostmenu{
+        display: block !important;
+        position: absolute !important;
+        left: 0 !important; top: 0 !important; right: auto !important; bottom: auto !important;
+        opacity: 1 !important; transform: none !important; pointer-events: auto !important;
+        visibility: visible !important; animation: none !important;
+        backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+        margin: 0 !important;
+        z-index: 1 !important;
+      }
+      #hostframe{
+        position: fixed; inset: 0; pointer-events: none; z-index: 2;
+        border: 1px solid var(--win-border, rgba(255,255,255,.17));
+        border-radius: 8px; box-sizing: border-box;
+      }
+      html[data-theme="light"] #hostframe{ border-color: rgba(15,23,42,.16); }
+      /* 关闭毛玻璃特效：宿主窗口改为实色不透明菜单（与主窗 .pv-no-glass .menu-pop 一致），盖住系统亚克力 */
+      html.no-glass body #hostmenu{ background: #1e1f23 !important; }
+      html.no-glass[data-theme="light"] body #hostmenu{ background: #f8f9fc !important; }
+      html.no-glass #hostframe{ border-color: rgba(255,255,255,.10); }
+      html.no-glass[data-theme="light"] #hostframe{ border-color: rgba(15,23,42,.12); }
+    `;
+    document.head.appendChild(st);
+  }
+
+  async function loadBaseCss(){
+    try {
+      const res = await fetch('index.html', { cache: 'force-cache' });
+      const txt = await res.text();
+      let css = '';
+      const re = /<style[^>]*>([\s\S]*?)<\/style>/gi;
+      let m;
+      while ((m = re.exec(txt))) css += m[1] + '\n';
+      if (css){
+        const st = document.createElement('style');
+        st.id = '__baseCss';
+        st.textContent = css;
+        document.head.appendChild(st);
+      }
+    } catch (e) {}
+  }
+
+  function render(p){
+    if (!p || typeof p !== 'object') return;
+    /* Tauri 的 JS listen 默认 Any 目标：另一扇宿主窗口的 render 事件这里也会收到，必须按 slot 过滤 */
+    if (Number(p.slot) !== slot) return;
+    document.documentElement.dataset.theme = p.theme === 'light' ? 'light' : 'dark';
+    document.documentElement.classList.toggle('no-glass', p.glass === false);
+    const root = document.getElementById('hostroot');
+    root.innerHTML = p.html || '';
+    const menu = root.firstElementChild;
+    if (menu){
+      menu.id = 'hostmenu';
+      menu.classList.remove('show');
+    }
+    lastHover = -1;
+  }
+
+  function bindEvents(){
+    let entered = false;
+    document.addEventListener('click', (e) => {
+      const t = e.target && e.target.closest && e.target.closest('[data-pop-idx]');
+      if (!t) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (t.classList.contains('disabled')) return;
+      invoke('menu_pop_event', { slot, kind: 'click', idx: Number(t.getAttribute('data-pop-idx')) });
+    }, true);
+
+    document.addEventListener('mouseover', (e) => {
+      const t = e.target && e.target.closest && e.target.closest('[data-pop-idx]');
+      if (!t){
+        if (slot === 1 && lastHover !== -2){
+          lastHover = -2;
+          invoke('menu_pop_event', { slot, kind: 'hover', idx: -1 });
+        }
+        return;
+      }
+      if (t.classList.contains('disabled')) return;
+      const idx = Number(t.getAttribute('data-pop-idx'));
+      if (idx === lastHover) return;
+      lastHover = idx;
+      if (slot === 1){
+        invoke('menu_pop_event', { slot, kind: 'hover', idx });
+      }
+      touchActivity();
+    });
+
+    function touchActivity(){
+      const now = Date.now();
+      if (now - lastActivity < 120) return;
+      lastActivity = now;
+      invoke('menu_pop_event', { slot, kind: 'activity', idx: -1 });
+    }
+    document.addEventListener('mousemove', touchActivity, true);
+    document.addEventListener('mousedown', touchActivity, true);
+    document.documentElement.addEventListener('mouseleave', () => {
+      /* 窗口刚显示、鼠标不在窗口上时 Chromium 可能直接派发一次 mouseleave；只有真正进入过才当作离开 */
+      if (!entered) return;
+      entered = false;
+      invoke('menu_pop_event', { slot, kind: 'leave', idx: -1 });
+    });
+    document.documentElement.addEventListener('mouseenter', () => {
+      entered = true;
+      lastActivity = 0;
+      touchActivity();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape'){
+        e.preventDefault();
+        invoke('menu_pop_event', { slot, kind: 'escape', idx: -1 });
+      }
+    });
+
+    try {
+      if (tw && tw.event && tw.event.listen){
+        tw.event.listen('menu-pop-render', (e) => render(e && e.payload));
+        /* 隐藏时清空旧菜单内容：下次显示先以空白毛玻璃出现，再注入新菜单文字，避免旧文字/文字先于模糊闪现 */
+        tw.event.listen('menu-pop-clear', (e) => {
+          const sl = e && e.payload && Number(e.payload.slot);
+          if (sl && sl !== slot) return;
+          const root = document.getElementById('hostroot');
+          if (root) root.innerHTML = '';
+          lastHover = -1;
+          entered = false;
+        });
+      }
+    } catch (e) {}
+  }
+
+  async function boot(){
+    await loadBaseCss();
+    injectOverride();
+    bindEvents();
+    try {
+      const p = await invoke('menu_pop_state', { slot });
+      if (p) render(p);
+    } catch (e) {}
+  }
+  boot();
+})();
+</script>
+</body>
+</html>

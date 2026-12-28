@@ -136,12 +136,55 @@ fn feed_url() -> Option<String> {
 }
 
 fn parse_version(v: &str) -> Vec<u64> {
-    v.trim()
-        .trim_start_matches(['v', 'V'])
-        .split(|c: char| !c.is_ascii_digit())
+    // 只取核心数字段：先去掉预发布（-beta）与构建元数据（+xxx）部分
+    let core = v.trim().trim_start_matches(['v', 'V']);
+    let core = core.split(['-', '+']).next().unwrap_or("");
+    core.split(|c: char| !c.is_ascii_digit())
         .filter(|s| !s.is_empty())
         .filter_map(|s| s.parse::<u64>().ok())
         .collect()
+}
+
+fn parse_prerelease(v: &str) -> Option<Vec<String>> {
+    let s = v.trim().trim_start_matches(['v', 'V']);
+    let s = s.split('+').next().unwrap_or(s);
+    let idx = s.find('-')?;
+    let pre = &s[idx + 1..];
+    if pre.is_empty() {
+        return None;
+    }
+    Some(pre.split('.').map(|x| x.to_string()).collect())
+}
+
+/// 语义化版本预发布标识比较：无预发布 > 有预发布；逐段比较，数字段按数值、且低于字母段。
+fn cmp_prerelease(a: &Option<Vec<String>>, b: &Option<Vec<String>>) -> std::cmp::Ordering {
+    use std::cmp::Ordering::*;
+    match (a, b) {
+        (None, None) => Equal,
+        (None, Some(_)) => Greater,
+        (Some(_), None) => Less,
+        (Some(x), Some(y)) => {
+            for i in 0..x.len().max(y.len()) {
+                match (x.get(i), y.get(i)) {
+                    (None, None) => break,
+                    (None, Some(_)) => return Less,
+                    (Some(_), None) => return Greater,
+                    (Some(p), Some(q)) => {
+                        let ord = match (p.parse::<u64>(), q.parse::<u64>()) {
+                            (Ok(px), Ok(qx)) => px.cmp(&qx),
+                            (Ok(_), Err(_)) => Less,
+                            (Err(_), Ok(_)) => Greater,
+                            (Err(_), Err(_)) => p.cmp(q),
+                        };
+                        if ord != Equal {
+                            return ord;
+                        }
+                    }
+                }
+            }
+            Equal
+        }
+    }
 }
 
 pub fn version_is_newer(latest: &str, current: &str) -> bool {
@@ -154,7 +197,8 @@ pub fn version_is_newer(latest: &str, current: &str) -> bool {
             return x > y;
         }
     }
-    false
+    cmp_prerelease(&parse_prerelease(latest), &parse_prerelease(current))
+        == std::cmp::Ordering::Greater
 }
 
 fn is_installer_name(name: &str) -> bool {
@@ -684,8 +728,12 @@ mod http {
 
     /// 分段下载的最小包体大小：小于该值直接单连接
     const PARALLEL_MIN: u64 = 1024 * 1024;
-    /// 分段并发连接数
+    /// 每个分块的大小：小块动态排队，快连接可以多领几块，不会被慢连接拖死
+    const CHUNK_SIZE: u64 = 1024 * 1024;
+    /// 并发下载连接数（工作线程数）
     const PARALLEL_PARTS: usize = 8;
+    /// 单个分块失败后的最大重试次数（重试从已写入位置继续，不从头下）
+    const CHUNK_RETRIES: u32 = 3;
 
     /// 探测服务器是否支持 Range（GitHub Release 资产均支持）以及总大小
     fn probe_range(url: &str) -> Option<u64> {
@@ -705,85 +753,122 @@ mod http {
         Some(total)
     }
 
-    /// 多连接分段并行下载（每个连接只取一段 Range，写入同一文件的对应偏移）。
-    /// 单连接下载 30MB 安装包在慢速线路下只有几十 KB/s，8 路并发能明显提速。
+    /// 下载 [pos, end] 区间并写入文件；`pos` 随已落盘字节推进，
+    /// 中途断线后再次调用会带着最新 `pos` 继续请求 Range，不会重复下载已写入部分。
+    fn download_range_into(
+        url: &str,
+        file: &File,
+        pos: &mut u64,
+        end: u64,
+        done: &std::sync::atomic::AtomicU64,
+        abort: &std::sync::atomic::AtomicBool,
+    ) -> Result<(), String> {
+        use std::os::windows::fs::FileExt;
+        use std::sync::atomic::Ordering as Ord;
+        let headers = format!(
+            "User-Agent: BunnyZip\r\nAccept: */*\r\nRange: bytes={}-{}\r\n",
+            *pos, end
+        );
+        let resp = open(url, &headers, true)?;
+        let status = resp.status();
+        if status != 206 {
+            return Err(format!("分段下载返回状态 {}", status));
+        }
+        let mut buf = vec![0u8; 64 * 1024];
+        while *pos <= end {
+            if abort.load(Ord::SeqCst) {
+                return Err("已中止".into());
+            }
+            if super::cancelled() {
+                return Err(super::CANCELED.to_string());
+            }
+            let want = ((end - *pos + 1) as usize).min(buf.len());
+            let n = resp.read_chunk(&mut buf[..want])?;
+            if n == 0 {
+                return Err("连接提前中断".into());
+            }
+            file.seek_write(&buf[..n], *pos)
+                .map_err(|e| format!("写入更新文件失败：{}", e))?;
+            *pos += n as u64;
+            done.fetch_add(n as u64, Ord::Relaxed);
+        }
+        Ok(())
+    }
+
+    /// 多连接分块并行下载（1 MiB 一块，8 个工作线程动态领块，写入同一文件的对应偏移）。
+    /// 单块超时/断流只重试该块并从已写入位置续传，进度不会倒退，更不会整包从 0 重下。
     fn download_parallel(
         url: &str,
         dest: &Path,
         total: u64,
         on_progress: &mut dyn FnMut(u64, u64),
     ) -> Result<u64, String> {
-        use std::os::windows::fs::FileExt;
-        use std::sync::atomic::{AtomicBool as Flag, AtomicU64, Ordering as Ord};
+        use std::sync::atomic::{AtomicBool as Flag, AtomicU64, AtomicUsize, Ordering as Ord};
 
         let file = File::create(dest).map_err(|e| format!("无法创建更新文件：{}", e))?;
         file.set_len(total)
             .map_err(|e| format!("无法创建更新文件：{}", e))?;
-        let mut parts = PARALLEL_PARTS as u64;
-        let by_chunk = (total + 64 * 1024 - 1) / (64 * 1024);
-        if parts > by_chunk {
-            parts = by_chunk.max(1);
-        }
-        let part_size = (total + parts - 1) / parts;
+        let nchunks = ((total + CHUNK_SIZE - 1) / CHUNK_SIZE) as usize;
+        let workers_n = PARALLEL_PARTS.min(nchunks).max(1);
+        let next = AtomicUsize::new(0);
         let done = AtomicU64::new(0);
         let abort = Flag::new(false);
-        let mut first_err: Option<String> = None;
+        let mut errors: Vec<String> = Vec::new();
         std::thread::scope(|scope| {
             let mut handles = Vec::new();
-            for i in 0..parts {
-                let start = i * part_size;
-                if start >= total {
-                    break;
-                }
-                let end = (((i + 1) * part_size).min(total)) - 1;
+            for _ in 0..workers_n {
                 let file_ref = &file;
                 let done_ref = &done;
                 let abort_ref = &abort;
+                let next_ref = &next;
                 handles.push(scope.spawn(move || -> Result<(), String> {
-                    if super::cancelled() {
-                        abort_ref.store(true, Ord::SeqCst);
-                        return Err(super::CANCELED.to_string());
-                    }
-                    let headers = format!(
-                        "User-Agent: BunnyZip\r\nAccept: */*\r\nRange: bytes={}-{}\r\n",
-                        start, end
-                    );
-                    let resp = open(url, &headers, true)?;
-                    let status = resp.status();
-                    if status != 206 {
-                        abort_ref.store(true, Ord::SeqCst);
-                        return Err(format!("分段下载返回状态 {}", status));
-                    }
-                    let mut buf = vec![0u8; 64 * 1024];
-                    let mut pos = start;
-                    while pos <= end {
-                        if abort_ref.load(Ord::SeqCst) || super::cancelled() {
-                            abort_ref.store(true, Ord::SeqCst);
+                    loop {
+                        if super::cancelled() {
                             return Err(super::CANCELED.to_string());
                         }
-                        let want = ((end - pos + 1) as usize).min(buf.len());
-                        let n = match resp.read_chunk(&mut buf[..want]) {
-                            Ok(n) => n,
-                            Err(e) => {
-                                abort_ref.store(true, Ord::SeqCst);
-                                return Err(e);
+                        if abort_ref.load(Ord::SeqCst) {
+                            return Err("已中止".into());
+                        }
+                        let idx = next_ref.fetch_add(1, Ord::SeqCst);
+                        if idx >= nchunks {
+                            return Ok(());
+                        }
+                        let start = idx as u64 * CHUNK_SIZE;
+                        let end = ((start + CHUNK_SIZE).min(total)) - 1;
+                        let mut pos = start;
+                        let mut attempt: u32 = 0;
+                        loop {
+                            if super::cancelled() {
+                                return Err(super::CANCELED.to_string());
                             }
-                        };
-                        if n == 0 {
-                            break;
+                            if abort_ref.load(Ord::SeqCst) {
+                                return Err("已中止".into());
+                            }
+                            match download_range_into(url, file_ref, &mut pos, end, done_ref, abort_ref) {
+                                Ok(()) => break,
+                                Err(e) => {
+                                    if super::cancelled() {
+                                        return Err(super::CANCELED.to_string());
+                                    }
+                                    if e == super::CANCELED {
+                                        return Err(e);
+                                    }
+                                    attempt += 1;
+                                    if attempt > CHUNK_RETRIES {
+                                        abort_ref.store(true, Ord::SeqCst);
+                                        return Err(format!("第 {} 块下载失败：{}", idx + 1, e));
+                                    }
+                                    // 退避后从 pos（已写入位置）继续，不重下已拿到的那部分
+                                    for _ in 0..attempt {
+                                        if abort_ref.load(Ord::SeqCst) || super::cancelled() {
+                                            break;
+                                        }
+                                        std::thread::sleep(std::time::Duration::from_millis(400));
+                                    }
+                                }
+                            }
                         }
-                        if let Err(e) = file_ref.seek_write(&buf[..n], pos) {
-                            abort_ref.store(true, Ord::SeqCst);
-                            return Err(format!("写入更新文件失败：{}", e));
-                        }
-                        pos += n as u64;
-                        done_ref.fetch_add(n as u64, Ord::Relaxed);
                     }
-                    if pos != end + 1 {
-                        abort_ref.store(true, Ord::SeqCst);
-                        return Err("分段下载数据不完整".into());
-                    }
-                    Ok(())
                 }));
             }
             loop {
@@ -799,23 +884,16 @@ mod http {
             for h in handles {
                 match h.join() {
                     Ok(Ok(())) => {}
-                    Ok(Err(e)) => {
-                        if first_err.is_none() {
-                            first_err = Some(e);
-                        }
-                    }
-                    Err(_) => {
-                        if first_err.is_none() {
-                            first_err = Some("下载线程异常".into());
-                        }
-                    }
+                    Ok(Err(e)) => errors.push(e),
+                    Err(_) => errors.push("下载线程异常".into()),
                 }
             }
         });
         if super::cancelled() {
             return Err(super::CANCELED.to_string());
         }
-        if let Some(e) = first_err {
+        // 优先报告真正的失败原因，而不是其它线程被中止时的“已中止”
+        if let Some(e) = errors.into_iter().find(|e| e != "已中止") {
             return Err(e);
         }
         let d = done.load(Ord::Relaxed);
@@ -869,15 +947,9 @@ mod http {
         on_progress: &mut dyn FnMut(u64, u64),
     ) -> Result<u64, String> {
         if let Some(total) = probe_range(url) {
-            match download_parallel(url, dest, total, on_progress) {
-                Ok(done) => return Ok(done),
-                Err(e) => {
-                    if super::cancelled() || e == super::CANCELED {
-                        return Err(super::CANCELED.to_string());
-                    }
-                    // 分段不可用（如重定向后 Range 丢失）时回退单连接
-                }
-            }
+            // 支持 Range：只走分块并行下载。失败时直接报错并保留（或由上层清理）本次结果，
+            // 绝不回退到单连接从 0 重下——那会让跑到末尾的进度条突然归零重来。
+            return download_parallel(url, dest, total, on_progress);
         }
         download_single(url, dest, on_progress)
     }
@@ -1035,30 +1107,62 @@ fn parse_github_release(text: &str, current: &str) -> Result<UpdateCheck, String
     })
 }
 
-fn check_manifest_mirrors(current: &str) -> Result<UpdateCheck, String> {
+fn fetch_manifest_mirror(url: &str, current: &str) -> Result<UpdateCheck, String> {
     let headers = "User-Agent: BunnyZip\r\nAccept: application/json\r\n";
+    let (status, text) = http::get_text(url, headers)?;
+    if status != 200 {
+        return Err(format!("更新清单镜像返回状态 {}", status));
+    }
+    let m = parse_manifest(&text)?;
+    let r = manifest_to_check(current, m, "github")?;
+    // CDN 镜像可能滞后：版本号比当前程序还旧说明是过期缓存，不能当成“已是最新”
+    if version_is_newer(current, &r.latest) {
+        return Err(format!("更新清单镜像版本过旧（v{}）", r.latest));
+    }
+    Ok(r)
+}
+
+fn check_manifest_mirrors(current: &str) -> Result<UpdateCheck, String> {
+    check_manifest_mirrors_from(current, &MANIFEST_MIRRORS)
+}
+
+/// 并行查询所有清单镜像，返回版本最新的有效结果。
+/// 不能按顺序取第一个成功的响应：jsDelivr 等 CDN 边缘缓存可能长时间停留在旧版本，
+/// 会导致更新检查误报“已是最新版本”。只要任一镜像（如 raw）已更新就应取到新版本。
+fn check_manifest_mirrors_from(current: &str, urls: &[&str]) -> Result<UpdateCheck, String> {
+    let results: Vec<Result<UpdateCheck, String>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = urls
+            .iter()
+            .map(|url| {
+                let url = *url;
+                scope.spawn(move || fetch_manifest_mirror(url, current))
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| {
+                h.join()
+                    .unwrap_or_else(|_| Err("更新清单镜像线程异常".into()))
+            })
+            .collect()
+    });
+    let mut best: Option<UpdateCheck> = None;
     let mut last_err = String::from("更新清单镜像不可用");
-    for url in MANIFEST_MIRRORS {
-        let (status, text) = match http::get_text(url, headers) {
-            Ok(v) => v,
-            Err(e) => {
-                last_err = e;
-                continue;
+    for r in results {
+        match r {
+            Ok(c) => {
+                let replace = match &best {
+                    None => true,
+                    Some(b) => version_is_newer(&c.latest, &b.latest),
+                };
+                if replace {
+                    best = Some(c);
+                }
             }
-        };
-        if status != 200 {
-            last_err = format!("更新清单镜像返回状态 {}", status);
-            continue;
-        }
-        match parse_manifest(&text) {
-            Ok(m) => match manifest_to_check(current, m, "github") {
-                Ok(r) => return Ok(r),
-                Err(e) => last_err = e,
-            },
             Err(e) => last_err = e,
         }
     }
-    Err(last_err)
+    best.ok_or(last_err)
 }
 
 fn check_atom_feed(current: &str) -> Result<UpdateCheck, String> {
@@ -1445,6 +1549,15 @@ mod tests {
         assert!(!version_is_newer("1.2.0", "1.2.0"));
         assert!(!version_is_newer("1.1.9", "1.2.0"));
         assert!(!version_is_newer("bad", "1.2.0"));
+        // beta 预发布：同核心版本下 beta 低于正式版，beta.N 递增，且核心版本优先
+        assert!(version_is_newer("1.3.9", "1.3.9-beta"));
+        assert!(!version_is_newer("1.3.9-beta", "1.3.9"));
+        assert!(!version_is_newer("1.3.9-beta", "1.3.9-beta"));
+        assert!(version_is_newer("v1.3.9-beta.2", "1.3.9-beta.1"));
+        assert!(version_is_newer("1.3.9-beta", "1.3.9-alpha"));
+        assert!(version_is_newer("1.3.10-beta", "1.3.9-beta"));
+        assert!(!version_is_newer("1.3.9-beta", "1.3.10-beta"));
+        assert!(version_is_newer("1.4.0-beta", "1.3.9-beta.9"));
     }
 
     #[test]
@@ -1475,6 +1588,38 @@ mod tests {
         assert!(!r2.has_update);
         assert_eq!(r2.url, RELEASES_PAGE);
         assert!(parse_manifest("{bad").is_err());
+    }
+
+    #[test]
+    fn mirror_check_picks_newest_and_rejects_stale_cache() {
+        use std::io::{Read, Write};
+        fn serve(body: &'static str) -> String {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            std::thread::spawn(move || {
+                if let Ok((mut sock, _)) = listener.accept() {
+                    let mut buf = [0u8; 2048];
+                    let _ = sock.read(&mut buf);
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = sock.write_all(resp.as_bytes());
+                }
+            });
+            format!("http://127.0.0.1:{}/latest.json", port)
+        }
+        // 旧缓存镜像排在前，也应取两个镜像中版本较新的清单
+        let stale = serve(r#"{"version":"1.3.7","notes":"old"}"#);
+        let fresh = serve(r#"{"version":"1.3.9","notes":"new"}"#);
+        let r = check_manifest_mirrors_from("1.3.8", &[&stale, &fresh]).unwrap();
+        assert_eq!(r.latest, "1.3.9");
+        assert!(r.has_update);
+        assert_eq!(r.notes, "new");
+        // 只有过期缓存时不能误报“最新版本 v1.3.7”，应视为镜像不可用
+        let only_stale = serve(r#"{"version":"1.3.7"}"#);
+        assert!(check_manifest_mirrors_from("1.3.8", &[&only_stale]).is_err());
     }
 
     #[test]
@@ -1678,6 +1823,131 @@ mod tests {
         assert!(!samples.is_empty());
         assert!(samples.iter().any(|&(_, t)| t == payload.len() as u64));
         assert_eq!(samples.last().unwrap().0, payload.len() as u64);
+    }
+
+    /// 某一块中途断流：只重试这一块并从已写入位置续传，进度不倒退，绝不整包从 0 重下
+    #[test]
+    fn download_retries_failed_chunk_from_position_without_restart() {
+        let _dl = DL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::{Arc, Mutex};
+
+        let payload: Vec<u8> = (0..(2 * 1024 * 1024u32 + 500_000))
+            .map(|i| ((i * 17 + 3) % 251) as u8)
+            .collect();
+        let total = payload.len();
+        let want = sha256_hex(&payload);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop2 = stop.clone();
+        let body = Arc::new(payload.clone());
+        let failed_once = Arc::new(AtomicBool::new(false));
+        let failed_srv = failed_once.clone();
+        let ranges = Arc::new(Mutex::new(Vec::<(usize, usize)>::new()));
+        let ranges_srv = ranges.clone();
+        let srv = std::thread::spawn(move || {
+            let mut workers = Vec::new();
+            while !stop2.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((mut sock, _)) => {
+                        let body = body.clone();
+                        let failed_srv = failed_srv.clone();
+                        let ranges_srv = ranges_srv.clone();
+                        workers.push(std::thread::spawn(move || {
+                            let _ = sock.set_nonblocking(false);
+                            let _ = sock.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                            let _ = sock.set_write_timeout(Some(std::time::Duration::from_secs(5)));
+                            let mut req = Vec::new();
+                            let mut tmp = [0u8; 2048];
+                            loop {
+                                match sock.read(&mut tmp) {
+                                    Ok(0) => break,
+                                    Ok(n) => {
+                                        req.extend_from_slice(&tmp[..n]);
+                                        if req.windows(4).any(|w| w == b"\r\n\r\n") {
+                                            break;
+                                        }
+                                    }
+                                    Err(_) => break,
+                                }
+                            }
+                            let text = String::from_utf8_lossy(&req).to_string();
+                            let range = text.lines().find_map(|l| {
+                                let (k, v) = l.split_once(':')?;
+                                if k.trim().eq_ignore_ascii_case("range") {
+                                    let v = v.trim().strip_prefix("bytes=")?;
+                                    let (a, b) = v.split_once('-')?;
+                                    Some((
+                                        a.trim().parse::<usize>().ok()?,
+                                        b.trim().parse::<usize>().ok()?,
+                                    ))
+                                } else {
+                                    None
+                                }
+                            });
+                            if let Some((a, b)) = range {
+                                let a = a.min(total.saturating_sub(1));
+                                let b = b.min(total.saturating_sub(1));
+                                ranges_srv.lock().unwrap().push((a, b));
+                                let head = format!(
+                                    "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                                    a, b, total, b - a + 1
+                                );
+                                let _ = sock.write_all(head.as_bytes());
+                                // 第二块（起点 1 MiB）第一次请求只发 100000 字节就断流
+                                if a == 1024 * 1024 && !failed_srv.swap(true, Ordering::SeqCst) {
+                                    let _ = sock.write_all(&body[a..a + 100_000]);
+                                    let _ = sock.flush();
+                                    return;
+                                }
+                                let _ = sock.write_all(&body[a..=b]);
+                                let _ = sock.flush();
+                            }
+                        }));
+                    }
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+            for w in workers {
+                let _ = w.join();
+            }
+        });
+        let url = format!("http://127.0.0.1:{}/BunnyZip-Setup-9.9.9.exe", port);
+        let mut samples: Vec<(u64, u64)> = Vec::new();
+        let r = download(&url, "BunnyZip-Setup-9.9.9.exe", &want, &mut |d, t| {
+            samples.push((d, t));
+        });
+        stop.store(true, Ordering::SeqCst);
+        let _ = srv.join();
+        let path = r.unwrap_or_else(|e| panic!("download failed: {}", e));
+        let got = std::fs::read(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(got == payload, "resumed download content mismatch");
+        let rs = ranges.lock().unwrap().clone();
+        // 重试应从第二块断流处（1 MiB + 100000）继续，而不是回到块首或整个包重新开始
+        assert!(
+            rs.contains(&(1024 * 1024 + 100_000, 2 * 1024 * 1024 - 1)),
+            "expected resume range from interrupted offset, got {:?}",
+            rs
+        );
+        assert!(
+            rs.iter().filter(|&&(a, b)| a == 0 && b > 0).count() == 1,
+            "download restarted from zero: {:?}",
+            rs
+        );
+        // 进度单调不倒退（允许相等）
+        for w in samples.windows(2) {
+            assert!(w[1].0 >= w[0].0, "progress went backwards: {:?} -> {:?}", w[0], w[1]);
+        }
+        assert_eq!(samples.last().unwrap().0, total as u64);
+        assert_eq!(samples.last().unwrap().1, total as u64);
     }
 
     /// 慢速流式下载中途取消：应尽快返回「已取消更新」并清理半成品文件

@@ -1,9 +1,9 @@
 {
-  "version": "1.3.9",
-  "url": "https://github.com/Nimoo27/BunnyZip/releases/tag/v1.3.9",
-  "notes": "**更新内容**\n\n- 自动更新下载提速，更新弹窗可随时关闭或取消（修复右上角 X 无法点击）\n- 多开程序时只在第一个窗口提示自动升级\n- 工具栏新增「智能解压」蓝色主按钮，自动选择解压位置；原「解压到」改为普通按钮\n\n**安装包**\n\n- `BunnyZip-Setup-1.3.9.exe`（Windows 10 / 11 x64，约 30.6 MB）",
-  "asset_url": "https://github.com/Nimoo27/BunnyZip/releases/download/v1.3.9/BunnyZip-Setup-1.3.9.exe",
-  "asset_name": "BunnyZip-Setup-1.3.9.exe",
-  "asset_size": 30591110,
-  "sha256": "dd6704fb044bc795b5458cd51a9cdbd37e5f80ea6e5706650da6533d93c8aaf8"
+  "version": "1.3.10-beta",
+  "url": "https://github.com/Nimoo27/BunnyZip/releases/tag/v1.3.10-beta",
+  "notes": "**更新内容**\n\n- 弹出菜单改用独立原生亚克力窗口显示：主菜单、二级子菜单、右键菜单、查看菜单、更多菜单、设置里的下拉框与预览浮层统一走同一路径，毛玻璃模糊与设置/关联弹窗一致，文字与模糊同帧出现\n- 关闭毛玻璃特效后，菜单同步变为实色不透明，不再残留模糊\n- 菜单离开 1 秒自动收起：鼠标停在触发按钮或菜单上都不再误收起，移开后才开始计时\n- 右键菜单全部功能恢复可用（修复点击宿主菜单时主窗失焦导致菜单立即关闭）\n- 安装后文件关联弹窗不再被自动更新提示顶掉（更新提示排队等待）\n- 版本号更新为 1.3.10-beta\n\n**安装包**\n\n- `BunnyZip-Setup-1.3.10-beta.exe`（Windows 10 / 11 x64，约 30.7 MB）",
+  "asset_url": "https://github.com/Nimoo27/BunnyZip/releases/download/v1.3.10-beta/BunnyZip-Setup-1.3.10-beta.exe",
+  "asset_name": "BunnyZip-Setup-1.3.10-beta.exe",
+  "asset_size": 30732633,
+  "sha256": "7603a8faee5052acc0dce290f5974611122ba4f0e3fbcf4789a059df4c0d694a"
 }

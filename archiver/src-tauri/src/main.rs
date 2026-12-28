@@ -4,6 +4,7 @@ mod assoc;
 mod ctxmenu;
 mod native_drop;
 mod history;
+mod ipc;
 mod pwmgr;
 mod scan;
 mod sevenz;
@@ -16,13 +17,103 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 /// 缩略图专用：缓存最近一次为生成缩略图而打开的压缩包（键：路径 + 密码），
 /// 同一目录批量请求缩略图时不必每次都重新 open 整个压缩包
 type ThumbArchCache = Arc<Mutex<Option<(PathBuf, Option<String>, Archive)>>>;
+
+/// 单个进度任务（一次压缩 / 解压 / 测试 / 加密…）的独立状态。
+/// 每个任务对应一扇自己的进度小窗（label = progress-N），任务之间互不共享取消、暂停与事件。
+struct ProgressTask {
+    label: String,
+    init: Mutex<Option<serde_json::Value>>,
+    result: Mutex<Option<serde_json::Value>>,
+    /// 取消标记（compress_start / extract 等使用）
+    cancel: Arc<AtomicBool>,
+    /// 是否处于「暂停」状态
+    paused: Arc<AtomicBool>,
+    /// 压缩工作线程的 OS 线程 id（暂停 = SuspendThread，继续 = ResumeThread）
+    worker_tid: Arc<Mutex<Option<u32>>>,
+    /// 临时半成品路径：取消/退出时立刻从磁盘摘掉，避免残留 .bunnypart 文件
+    cancel_paths: Arc<Mutex<Vec<PathBuf>>>,
+    /// 本任务独占的压缩包句柄：解压/测试等读取类任务各自打开独立副本，
+    /// 互不阻塞，也不受主窗口之后切换压缩包影响；写类任务独占原句柄直到结束
+    archive: Mutex<Option<Archive>>,
+    /// 该任务是否从 CLI 隐藏启动（右键快速压缩 / 解压）发起
+    from_hidden: bool,
+}
+
+impl ProgressTask {
+    fn new(label: String, from_hidden: bool) -> Self {
+        Self {
+            label,
+            init: Mutex::new(None),
+            result: Mutex::new(None),
+            cancel: Arc::new(AtomicBool::new(false)),
+            paused: Arc::new(AtomicBool::new(false)),
+            worker_tid: Arc::new(Mutex::new(None)),
+            cancel_paths: Arc::new(Mutex::new(Vec::new())),
+            archive: Mutex::new(None),
+            from_hidden,
+        }
+    }
+}
+
+fn task_by_id(state: &AppState, id: &str) -> Result<Arc<ProgressTask>, String> {
+    state
+        .tasks
+        .lock()
+        .unwrap()
+        .get(id)
+        .cloned()
+        .ok_or_else(|| "进度任务不存在或已结束".to_string())
+}
+
+fn task_from_window(state: &AppState, window: &WebviewWindow, task_id: Option<String>) -> Option<Arc<ProgressTask>> {
+    let id = task_id.unwrap_or_else(|| window.label().to_string());
+    state.tasks.lock().unwrap().get(&id).cloned()
+}
+
+/// 取任务；找不到或未传 taskId 时给一个不挂进度窗的临时任务（事件退化为全局广播），
+/// 保证老调用方（不带 taskId）仍然可用。
+fn task_or_temp(state: &AppState, task_id: Option<&str>) -> Arc<ProgressTask> {
+    if let Some(id) = task_id {
+        if let Some(t) = state.tasks.lock().unwrap().get(id).cloned() {
+            return t;
+        }
+    }
+    Arc::new(ProgressTask::new(String::new(), false))
+}
+
+/// 开发隔离实例的简易日志（写 %LOCALAPPDATA%\bz-dev.log，仅 BZ_DEV_ISOLATED 生效）
+fn dev_log(msg: impl AsRef<str>) {
+    if std::env::var("BZ_DEV_ISOLATED").is_err() && std::env::var("BZ_DEV_LOG").is_err() {
+        return;
+    }
+    if let Ok(dir) = std::env::var("LOCALAPPDATA") {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(PathBuf::from(dir).join("bz-dev.log"))
+        {
+            use std::io::Write;
+            let _ = writeln!(f, "{}", msg.as_ref());
+        }
+    }
+}
+
+/// 向任务所属进度窗单独发进度事件；临时任务（label 为空）退回全局广播。
+fn emit_p<S: Serialize + Clone>(app: &AppHandle, label: &str, event: &str, payload: S) {
+    if label.is_empty() {
+        // 没有归属窗口的临时任务只通知主窗口，不能全局广播：否则会把状态推给其它正在跑的进度小窗
+        let _ = app.emit_to("main", event, payload);
+    } else {
+        let _ = app.emit_to(label, event, payload);
+    }
+}
 
 struct AppState {
     archive: Mutex<Option<Archive>>,
@@ -30,16 +121,23 @@ struct AppState {
     open_arch: ThumbArchCache,
     bg_open_arch: ThumbArchCache,
     open_bg_cancel: Mutex<Option<Arc<AtomicBool>>>,
-    cancel: Mutex<Option<Arc<AtomicBool>>>,
     launch: Mutex<Option<LaunchAction>>,
-    progress_init: Mutex<Option<serde_json::Value>>,
-    progress_result: Mutex<Option<serde_json::Value>>,
-    /// 本次进度流程是否从隐藏状态启动（右键快速压缩 / 解压）：结束后关闭小窗应直接退出，不再弹主窗口
-    progress_from_hidden: Mutex<bool>,
+    /// 进度任务表（键 = 进度窗口 label，如 progress-1）
+    tasks: Mutex<HashMap<String, Arc<ProgressTask>>>,
+    /// 进度任务序号（自增生成 progress-N）
+    task_seq: AtomicU64,
     /// 启动时是否为 CLI 隐藏流程；一旦主窗口因交互需要被显式展示（前置失败/取消）就置 false
     cli_hidden_origin: Mutex<bool>,
     /// 是否为多开时的首个（主）实例：只有主实例启动后自动提示更新，其它实例静默跳过
     primary_instance: bool,
+    /// 窗口毛玻璃当前的明暗主题（"dark" / "light"）
+    glass_theme: Mutex<String>,
+    /// 调参面板预览用的窗口亚克力底色覆盖（RGBA），None 表示跟随默认深/浅配色
+    glass_custom: Mutex<Option<(u8, u8, u8, u8)>>,
+    /// 其它实例转发过来的启动请求（打开压缩包 / 右键快速压缩 / 解压…）
+    remote_launch: ipc::Queue,
+    /// 开发隔离测试时的专属 WebView2 数据目录（仅 BZ_DEV_ISOLATED=1 时非空）
+    dev_data_dir: Option<String>,
 }
 
 fn parse_conflict(s: Option<&str>) -> sevenz::Conflict {
@@ -69,6 +167,8 @@ struct CompressPayload {
     done: u64,
     total: u64,
     current: Option<String>,
+    /// 当前正在处理的文件大小（字节；未知时为 0）
+    cur_size: u64,
     out: u64,
     force: bool,
     /// 可选的整体进度百分比（加密时把「读取原文件 + 重新压缩」两阶段合成一条 0–100%）
@@ -300,34 +400,51 @@ fn open_archive(
 async fn extract_all(
     app: AppHandle,
     state: State<'_, AppState>,
+    task_id: Option<String>,
     dest: String,
     password: Option<String>,
     conflict: Option<String>,
+    strip_root: Option<String>,
 ) -> Result<(), String> {
-    let mut guard = state.archive.lock().unwrap();
-    let archive = guard.as_mut().ok_or_else(|| "没有打开的压缩包".to_string())?;
-    if password.is_some() {
-        archive.set_password(password);
-    }
+    let task = task_or_temp(&state, task_id.as_deref());
+    let (archive_path, saved_pw) = {
+        let g = state.archive.lock().unwrap();
+        let ar = g.as_ref().ok_or_else(|| "没有打开的压缩包".to_string())?;
+        (ar.path.clone(), ar.password().map(|s| s.to_string()))
+    };
+    let pw = password.filter(|s| !s.is_empty()).or(saved_pw);
+    // 按任务持有独立副本：解压期间主窗口仍可浏览/切换压缩包，其它解压任务也互不阻塞
+    let archive = sevenz::open_with_password(&archive_path, pw.as_deref())?;
+    *task.archive.lock().unwrap() = Some(archive);
 
-    let cancel = Arc::new(AtomicBool::new(false));
-    *state.cancel.lock().unwrap() = Some(cancel.clone());
-
+    task.cancel.store(false, Ordering::Relaxed);
+    let cancel = task.cancel.clone();
+    let ev_task = task.clone();
     let app2 = app.clone();
     let conflict = parse_conflict(conflict.as_deref());
-    let res = archive.extract_all(&PathBuf::from(&dest), cancel, conflict, move |done, total, cur, force| {
-        let _ = app2.emit(
-            "extract-progress",
-            ProgressPayload {
-                done,
-                total,
-                current: cur.map(|s| s.to_string()),
-                force,
+    let res = {
+        let mut guard = task.archive.lock().unwrap();
+        let archive = guard.as_mut().ok_or_else(|| "没有打开的压缩包".to_string())?;
+        archive.extract_all_strip(
+            &PathBuf::from(&dest),
+            strip_root.as_deref(),
+            cancel,
+            conflict,
+            move |done, total, cur, force| {
+                emit_p(
+                    &app2,
+                    &ev_task.label,
+                    "extract-progress",
+                    ProgressPayload {
+                        done,
+                        total,
+                        current: cur.map(|s| s.to_string()),
+                        force,
+                    },
+                );
             },
-        );
-    });
-
-    *state.cancel.lock().unwrap() = None;
+        )
+    };
     res.map(|_| ())
 }
 
@@ -336,16 +453,21 @@ async fn extract_all(
 async fn extract_selected(
     app: AppHandle,
     state: State<'_, AppState>,
+    task_id: Option<String>,
     dest: String,
     paths: Vec<String>,
     password: Option<String>,
     conflict: Option<String>,
+    strip_root: Option<String>,
 ) -> Result<(), String> {
-    let mut guard = state.archive.lock().unwrap();
-    let archive = guard.as_mut().ok_or_else(|| "没有打开的压缩包".to_string())?;
-    if password.is_some() {
-        archive.set_password(password);
-    }
+    let task = task_or_temp(&state, task_id.as_deref());
+    let (archive_path, saved_pw) = {
+        let g = state.archive.lock().unwrap();
+        let ar = g.as_ref().ok_or_else(|| "没有打开的压缩包".to_string())?;
+        (ar.path.clone(), ar.password().map(|s| s.to_string()))
+    };
+    let pw = password.filter(|s| !s.is_empty()).or(saved_pw);
+    let archive = sevenz::open_with_password(&archive_path, pw.as_deref())?;
     let picked: Vec<String> = paths
         .iter()
         .map(|p| p.trim_matches('/').to_string())
@@ -365,17 +487,21 @@ async fn extract_selected(
     if indices.is_empty() {
         return Err("没有可解压的文件".to_string());
     }
-    let cancel = Arc::new(AtomicBool::new(false));
-    *state.cancel.lock().unwrap() = Some(cancel.clone());
+    task.cancel.store(false, Ordering::Relaxed);
+    let cancel = task.cancel.clone();
+    let ev_task = task.clone();
     let app2 = app.clone();
     let conflict = parse_conflict(conflict.as_deref());
-    let res = archive.extract_selected(
+    let res = archive.extract_selected_strip(
         &indices,
+        strip_root.as_deref(),
         &PathBuf::from(&dest),
         cancel,
         conflict,
         move |done, total, cur, force| {
-            let _ = app2.emit(
+            emit_p(
+                &app2,
+                &ev_task.label,
                 "extract-progress",
                 ProgressPayload {
                     done,
@@ -386,17 +512,16 @@ async fn extract_selected(
             );
         },
     );
-    *state.cancel.lock().unwrap() = None;
     res
 }
 
-/// 测试压缩包完整性：解码所有条目并校验 CRC，不写文件
 /// 列出解压时会在目标目录覆盖/冲突的条目（用于前端询问用户如何处理）
 #[tauri::command]
 fn extract_conflicts(
     state: State<AppState>,
     dest: String,
     paths: Option<Vec<String>>,
+    strip_root: Option<String>,
 ) -> Result<Vec<String>, String> {
     let guard = state.archive.lock().unwrap();
     let archive = guard.as_ref().ok_or_else(|| "没有打开的压缩包".to_string())?;
@@ -407,6 +532,10 @@ fn extract_conflicts(
             .collect()
     });
     let dest_p = PathBuf::from(&dest);
+    let strip_prefix = strip_root
+        .as_deref()
+        .map(sevenz::sanitize_path)
+        .filter(|p| !p.as_os_str().is_empty());
     let mut out = Vec::new();
     for e in archive.entries.iter().filter(|e| !e.is_dir) {
         if let Some(list) = &picked {
@@ -414,7 +543,12 @@ fn extract_conflicts(
                 continue;
             }
         }
-        let rel = sevenz::sanitize_path(&e.path);
+        let mut rel = sevenz::sanitize_path(&e.path);
+        if let Some(prefix) = &strip_prefix {
+            if let Ok(stripped) = rel.strip_prefix(prefix) {
+                rel = stripped.to_path_buf();
+            }
+        }
         if rel.as_os_str().is_empty() {
             continue;
         }
@@ -428,96 +562,1578 @@ fn extract_conflicts(
     Ok(out)
 }
 
-/* ---------------- 独立进度小窗 ---------------- */
+/// 从 exe 自带的图标资源（ID 32512，tauri-build 嵌入）加载指定尺寸的图标。
+/// small=true 取 16px 标题栏小图标，false 取 32px 任务栏大图标；句柄缓存避免重复加载泄漏。
+#[cfg(windows)]
+fn exe_icon(small: bool) -> isize {
+    use std::sync::OnceLock;
+    static SMALL: OnceLock<isize> = OnceLock::new();
+    static BIG: OnceLock<isize> = OnceLock::new();
+    let cell = if small { &SMALL } else { &BIG };
+    *cell.get_or_init(|| unsafe {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+        }
+        #[link(name = "user32")]
+        extern "system" {
+            fn LoadImageW(hinst: *mut c_void, name: *const u16, ty: u32, cx: i32, cy: i32, flags: u32) -> *mut c_void;
+            fn GetSystemMetrics(index: i32) -> i32;
+        }
+        const IMAGE_ICON: u32 = 1;
+        let hinst = GetModuleHandleW(std::ptr::null());
+        if hinst.is_null() {
+            return 0;
+        }
+        let (ix, iy) = if small { (49, 50) } else { (11, 12) }; // SM_CXSMICON/SM_CYSMICON, SM_CXICON/SM_CYICON
+        let cx = GetSystemMetrics(ix).max(16);
+        let cy = GetSystemMetrics(iy).max(16);
+        LoadImageW(hinst, 32512 as *const u16, IMAGE_ICON, cx, cy, 0) as isize
+    })
+}
 
-#[tauri::command]
-fn progress_open(
-    app: AppHandle,
-    state: State<AppState>,
-    init: serde_json::Value,
-) -> Result<(), String> {
-    *state.progress_init.lock().unwrap() = Some(init.clone());
-    *state.progress_result.lock().unwrap() = None;
-    let win = app
-        .get_webview_window("progress")
-        .ok_or_else(|| "进度窗口不存在".to_string())?;
-    // 记录进入进度流程前是否属于 CLI 隐藏启动（不能按主窗当前是否可见判断：
-    // 同名冲突/密码提示会临时把主窗显示出来，但流程本身仍是隐藏来源）
-    let from_hidden = *state.cli_hidden_origin.lock().unwrap();
-    *state.progress_from_hidden.lock().unwrap() = from_hidden;
-    let _ = app.emit_to("progress", "progress-init", init);
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.hide();
+/// 给窗口设置标题栏小图标与任务栏大图标。
+/// 由配置直接创建的窗口不会自动获得任务栏大图标（Tauri 的 set_icon 只写 ICON_SMALL），
+/// Windows 任务栏取不到图标的窗口会显示灰色占位方块。这里同时写入：
+///   - WM_SETICON ICON_SMALL / ICON_BIG（窗口级）
+///   - GCLP_HICONSM / GCLP_HICON（窗口类级，任务栏在窗口图标缺失时的兜底）
+///   - 可见窗口再发一次 SWP_FRAMECHANGED，促使 explorer 刷新任务栏按钮图标
+fn apply_window_icon(app: &AppHandle, label: &str) {
+    let Some(w) = app.get_webview_window(label) else { return };
+    if let Some(icon) = app.default_window_icon().cloned() {
+        let _ = w.set_icon(icon);
     }
-    // 进度窗不再强制置顶：普通窗口，可被其他窗口盖住；从最小化恢复后再显示
-    let _ = win.set_always_on_top(false);
-    let _ = win.unminimize();
+    #[cfg(windows)]
+    {
+        let small = exe_icon(true);
+        let big = exe_icon(false);
+        let Ok(hwnd) = w.hwnd() else { return };
+        if hwnd.0.is_null() {
+            return;
+        }
+        #[link(name = "user32")]
+        extern "system" {
+            fn SendMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize;
+            fn SetClassLongPtrW(hwnd: *mut c_void, idx: i32, v: isize) -> isize;
+            fn SetWindowPos(hwnd: *mut c_void, after: *mut c_void, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+        }
+        const WM_SETICON: u32 = 0x0080;
+        const GCLP_HICON: i32 = -14;
+        const GCLP_HICONSM: i32 = -34;
+        unsafe {
+            if small != 0 {
+                SendMessageW(hwnd.0, WM_SETICON, 0, small);
+                SetClassLongPtrW(hwnd.0, GCLP_HICONSM, small);
+            }
+            if big != 0 {
+                SendMessageW(hwnd.0, WM_SETICON, 1, big);
+                SetClassLongPtrW(hwnd.0, GCLP_HICON, big);
+            }
+            if small != 0 || big != 0 {
+                // SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+                SetWindowPos(hwnd.0, std::ptr::null_mut(), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020);
+                // 让任务栏按钮重建并重新取图标（仅设 WM_SETICON 时 explorer 常缓存旧占位图）
+                refresh_taskbar_button(hwnd.0 as isize);
+            }
+        }
+    }
+}
+
+/* ---------------- 窗口毛玻璃 / 圆角 / 任务栏按钮刷新 ---------------- */
+
+#[cfg(windows)]
+#[repr(C)]
+struct GuidRaw {
+    d1: u32,
+    d2: u16,
+    d3: u16,
+    d4: [u8; 8],
+}
+
+/// 任务栏按钮在窗口创建后就缓存了图标；直接用 ITaskbarList::DeleteTab + AddTab
+/// 让 explorer 重建该按钮，重新向窗口索取 WM_GETICON / 类图标，修掉灰色占位方块。
+#[cfg(windows)]
+fn refresh_taskbar_button(hwnd: isize) {
+    #[link(name = "ole32")]
+    extern "system" {
+        fn CoInitializeEx(pv: *mut c_void, coinit: u32) -> i32;
+        fn CoCreateInstance(
+            rclsid: *const GuidRaw,
+            outer: *mut c_void,
+            clsctx: u32,
+            riid: *const GuidRaw,
+            ppv: *mut *mut c_void,
+        ) -> i32;
+    }
+    const CLSID_TASKBARLIST: GuidRaw = GuidRaw {
+        d1: 0x56FDF344,
+        d2: 0xFD6D,
+        d3: 0x11D0,
+        d4: [0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90],
+    };
+    const IID_ITASKBARLIST: GuidRaw = GuidRaw {
+        d1: 0x56FDF342,
+        d2: 0xFD6D,
+        d3: 0x11D0,
+        d4: [0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90],
+    };
+    unsafe {
+        // COINIT_APARTMENTTHREADED；主线程可能已初始化，失败也无妨
+        let _ = CoInitializeEx(std::ptr::null_mut(), 0x2);
+        let mut tbl: *mut c_void = std::ptr::null_mut();
+        if CoCreateInstance(
+            &CLSID_TASKBARLIST,
+            std::ptr::null_mut(),
+            1, // CLSCTX_INPROC_SERVER
+            &IID_ITASKBARLIST,
+            &mut tbl,
+        ) < 0
+            || tbl.is_null()
+        {
+            return;
+        }
+        let vt = *(tbl as *mut *const *const c_void);
+        let hr_init: extern "system" fn(*mut c_void) -> i32 = std::mem::transmute(*vt.add(3));
+        let add_tab: extern "system" fn(*mut c_void, *mut c_void) -> i32 =
+            std::mem::transmute(*vt.add(4));
+        let del_tab: extern "system" fn(*mut c_void, *mut c_void) -> i32 =
+            std::mem::transmute(*vt.add(5));
+        let release: extern "system" fn(*mut c_void) -> u32 = std::mem::transmute(*vt.add(2));
+        if hr_init(tbl) >= 0 {
+            del_tab(tbl, hwnd as *mut c_void);
+            add_tab(tbl, hwnd as *mut c_void);
+        }
+        release(tbl);
+    }
+}
+
+/// 去掉无边框窗口残留的 WS_CAPTION，并装一个子类过程长期拦截：
+/// tao 的 decorations:false 每次 show()/set_focus()/改窗口标志时都会用 to_window_styles 重新套用
+/// 含 WS_CAPTION 的样式，只在建窗后清一次会被覆盖——失焦时系统就又画出原生标题栏。
+/// 子类在 WM_STYLECHANGING 里把要写入的新样式去掉 WS_CAPTION，从源头拦住。
+/// 建窗钩子：tao 总是带着 WS_CAPTION/WS_SYSMENU/WS_MINIMIZEBOX/WS_MAXIMIZEBOX 去 CreateWindowEx，
+/// Win11 的 DWM 会因此给窗口建「带标题栏」的框架，之后再去掉样式位也仍然一直画原生标题栏和 —□✕ 按钮。
+/// 这里在窗口真正创建前（WH_CBT 的 HCBT_CREATEWND）就把创建样式改成无边框的 WS_POPUP，从源头杜绝。
+#[cfg(windows)]
+mod frameless_creation {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static ACTIVE: AtomicBool = AtomicBool::new(true);
+
+    #[repr(C)]
+    struct CreateStruct {
+        lpCreateParams: *mut c_void,
+        hInstance: *mut c_void,
+        hMenu: *mut c_void,
+        hwndParent: *mut c_void,
+        cy: i32,
+        cx: i32,
+        y: i32,
+        x: i32,
+        style: u32,
+        lpszName: *const u16,
+        lpszClass: *const u16,
+        dwExStyle: u32,
+    }
+    #[repr(C)]
+    struct CbtCreateWnd {
+        lpcs: *mut CreateStruct,
+        hwndInsertAfter: *mut c_void,
+    }
+
+    unsafe fn wide_eq(p: *const u16, s: &str) -> bool {
+        if p.is_null() {
+            return false;
+        }
+        let bytes = s.as_bytes();
+        for (i, &b) in bytes.iter().enumerate() {
+            let c = *p.add(i);
+            if c == 0 || c != b as u16 {
+                return false;
+            }
+        }
+        *p.add(bytes.len()) == 0
+    }
+
+    unsafe extern "system" fn cbt_proc(code: i32, wparam: usize, lparam: isize) -> isize {
+        #[link(name = "user32")]
+        extern "system" {
+            fn CallNextHookEx(hhk: *mut c_void, code: i32, wparam: usize, lparam: isize) -> isize;
+        }
+        const HCBT_CREATEWND: i32 = 3;
+        if code == HCBT_CREATEWND {
+            let cbt = lparam as *mut CbtCreateWnd;
+            if !cbt.is_null() && !(*cbt).lpcs.is_null() {
+                let cs = (*cbt).lpcs;
+                let cls_ptr = (*cs).lpszClass as usize;
+                // 类名可能是字符串指针（"Tauri Window"），也可能是已注册类的原子值（< 0x10000）
+                let is_tauri = if cls_ptr > 0xFFFF {
+                    wide_eq((*cs).lpszClass, "Tauri Window")
+                } else {
+                    cls_ptr != 0
+                };
+                if (*cs).hwndParent.is_null()
+                    && ((*cs).style & 0x00C0_0000) != 0
+                    && is_tauri
+                {
+                    // 保留 tao 的 WS_CAPTION/WS_THICKFRAME 风格位：DWM 只对「带框架风格」的顶层窗口给系统圆角与
+                    // 窗口外阴影（改成 WS_POPUP 后阴影会消失）。标题栏区域改由子类 WM_NCCALCSIZE 收掉。
+                    dev_log(format!("cbt create keep style={:#010x} atom={}", (*cs).style, cls_ptr <= 0xFFFF));
+                }
+            }
+        }
+        CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
+    }
+
+    pub fn install() -> bool {
+        #[link(name = "user32")]
+        extern "system" {
+            fn SetWindowsHookExW(
+                idhook: i32,
+                lpfn: Option<unsafe extern "system" fn(i32, usize, isize) -> isize>,
+                hmod: *mut c_void,
+                thread_id: u32,
+            ) -> *mut c_void;
+            fn GetCurrentThreadId() -> u32;
+            fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+        }
+        const WH_CBT: i32 = 5;
+        unsafe {
+            let tid = GetCurrentThreadId();
+            let mut h = SetWindowsHookExW(WH_CBT, Some(cbt_proc), std::ptr::null_mut(), tid);
+            if h.is_null() {
+                h = SetWindowsHookExW(WH_CBT, Some(cbt_proc), GetModuleHandleW(std::ptr::null()), tid);
+            }
+            let ok = !h.is_null();
+            dev_log(format!("frameless_creation hook ok={} main_tid={}", ok, tid));
+            ok
+        }
+    }
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn borderless_subclass(
+    hwnd: *mut c_void,
+    msg: u32,
+    wparam: usize,
+    lparam: isize,
+    _id: usize,
+    _refdata: usize,
+) -> isize {
+    #[link(name = "comctl32")]
+    extern "system" {
+        fn DefSubclassProc(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize;
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn IsZoomed(hwnd: *mut c_void) -> i32;
+        fn MonitorFromRect(rc: *const RectT, flags: u32) -> *mut c_void;
+        fn GetMonitorInfoW(hmon: *mut c_void, mi: *mut MonitorInfo) -> i32;
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct RectT {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+    #[repr(C)]
+    struct MonitorInfo {
+        cb_size: u32,
+        rc_monitor: RectT,
+        rc_work: RectT,
+        dw_flags: u32,
+    }
+    // WM_NCCALCSIZE：客户区占满整个窗口，把标题栏占用的非客户区收掉（窗口仍是带 WS_CAPTION/WS_THICKFRAME 的
+    // 框架窗口，所以 DWM 继续给系统圆角 + 窗口外阴影）；最大化时把客户区对齐到显示器工作区，不遮任务栏。
+    if msg == 0x0083 {
+        if wparam != 0 {
+            let rc = lparam as *mut RectT; // NCCALCSIZE_PARAMS.rgrc[0] 位于偏移 0
+            if !rc.is_null() && IsZoomed(hwnd) != 0 {
+                let hmon = MonitorFromRect(rc, 2); // MONITOR_DEFAULTTONEAREST
+                if !hmon.is_null() {
+                    let mut mi = MonitorInfo {
+                        cb_size: std::mem::size_of::<MonitorInfo>() as u32,
+                        rc_monitor: RectT { left: 0, top: 0, right: 0, bottom: 0 },
+                        rc_work: RectT { left: 0, top: 0, right: 0, bottom: 0 },
+                        dw_flags: 0,
+                    };
+                    if GetMonitorInfoW(hmon, &mut mi) != 0 {
+                        *rc = mi.rc_work;
+                    }
+                }
+            }
+        }
+        return 0;
+    }
+    // WM_NCACTIVATE：不让 DefWindowProc 在激活/失活时重画原生标题栏（浅色系统下是一条白带 + 黑标题；
+    // 真正修掉「底层垫了一层系统框」的就是这一条），直接返回 TRUE。
+    if msg == 0x0086 {
+        return 1;
+    }
+    // WM_NCPAINT：非客户区永远不画（整窗都是客户区）。关闭 DWM 非客户区渲染后，若后续框架重算再触发
+    // 非客户区绘制，这里直接吃掉，避免系统补画一圈经典标题栏。
+    if msg == 0x0085 {
+        return 0;
+    }
+    // WM_NCHITTEST：整窗算客户区，避免 WS_THICKFRAME 的隐形边框抢点击/光标（拖动缩放由页面自己的热区驱动）
+    if msg == 0x0084 {
+        return 1; // HTCLIENT
+    }
+    // WM_STYLECHANGING：保证 WS_THICKFRAME 一直在（tao 对 resizable=false 的窗口会去掉它，
+    // 而 DWM 只对带 WS_THICKFRAME 的顶层窗口给系统圆角 + 窗口外阴影）
+    if msg == 0x007C && wparam as isize == -16 {
+        #[repr(C)]
+        struct StyleStruct {
+            old: u32,
+            new: u32,
+        }
+        let ss = lparam as *mut StyleStruct;
+        if !ss.is_null() {
+            (*ss).new |= 0x0004_0000;
+        }
+    }
+    DefSubclassProc(hwnd, msg, wparam, lparam)
+}
+
+/// 无边框收尾：保留 tao 的框架风格位（DWM 系统圆角/阴影依赖它），装好长期拦截子类并重算一次窗口框架，
+/// 让子类的 WM_NCCALCSIZE 把标题栏区域收掉。
+#[cfg(windows)]
+fn fix_borderless_hwnd(hwnd: *mut c_void) {
+    if hwnd.is_null() {
+        return;
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetWindowLongPtrW(hwnd: *mut c_void, idx: i32) -> isize;
+        fn SetWindowLongPtrW(hwnd: *mut c_void, idx: i32, v: isize) -> isize;
+        fn SetWindowPos(hwnd: *mut c_void, after: *mut c_void, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+    }
+    #[link(name = "comctl32")]
+    extern "system" {
+        fn SetWindowSubclass(
+            hwnd: *mut c_void,
+            proc: unsafe extern "system" fn(*mut c_void, u32, usize, isize, usize, usize) -> isize,
+            uid: usize,
+            refdata: usize,
+        ) -> i32;
+    }
+    const GWL_STYLE: i32 = -16;
+    unsafe {
+        // DWM 只给带 WS_THICKFRAME 的框架窗口画系统圆角和外阴影；点击/缩放仍由 WM_NCHITTEST→HTCLIENT 挡掉
+        let style0 = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        let want0 = style0 | 0x0004_0000;
+        if want0 != style0 {
+            SetWindowLongPtrW(hwnd, GWL_STYLE, want0);
+        }
+        // 同一窗口重复调用只替换同一 uid 的子类，不会叠加；偶发失败时重试几次
+        let mut sub_ok = 0;
+        for _ in 0..4 {
+            sub_ok = SetWindowSubclass(hwnd, borderless_subclass, 0xB201, 0);
+            if sub_ok != 0 {
+                break;
+            }
+        }
+        // SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+        SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020);
+        dev_log(format!(
+            "fix_borderless hwnd={:?} style={:#010x} sub={}",
+            hwnd, GetWindowLongPtrW(hwnd, GWL_STYLE), sub_ok
+        ));
+    }
+}
+
+#[cfg(windows)]
+fn fix_borderless_window(w: &WebviewWindow) {
+    if let Ok(hwnd) = w.hwnd() {
+        fix_borderless_hwnd(hwnd.0);
+    }
+}
+
+/// 必须在 UI 主线程上执行显示与无边框收尾：先清样式并装好拦截子类，再 show()/set_focus()，每步后补清一次。
+/// Win32 的 SetWindowLong/SetWindowSubclass 跨线程调用会失败或异步生效，所以整段投到主线程同步执行。
+#[cfg(windows)]
+fn show_and_settle_on_ui(app: &AppHandle, win: &WebviewWindow) {
+    use std::sync::mpsc;
+    let (tx, rx) = mpsc::channel::<()>();
+    let w = win.clone();
+    let sent = app.run_on_main_thread(move || {
+        show_clean_inner(&w);
+        let _ = tx.send(());
+    });
+    if sent.is_ok() {
+        let _ = rx.recv_timeout(std::time::Duration::from_millis(1500));
+    } else {
+        show_clean_inner(win);
+    }
+}
+
+/// 显示窗口并从源头保持无边框：tao 的 show()/set_focus() 会重新套一遍带 WS_CAPTION 的窗口样式，
+/// 子类会在 WM_STYLECHANGING 里拦掉标题栏位；真正的「原生标题栏重画」来自 WM_NCACTIVATE（见 borderless_subclass）。
+#[cfg(windows)]
+fn show_clean(win: &WebviewWindow) -> tauri::Result<()> {
+    show_clean_inner(win);
+    Ok(())
+}
+
+#[cfg(windows)]
+fn show_clean_inner(win: &WebviewWindow) {
+    fix_borderless_window(win);
     let _ = win.show();
+    fix_borderless_window(win);
     let _ = win.set_focus();
+    fix_borderless_window(win);
+}
+
+/// show()/聚焦之后 tao 可能还会再套一次样式，延迟补清两遍（样式位变更被拦截，无需再 hide/show）。
+#[cfg(windows)]
+fn schedule_borderless_refix(app: &AppHandle, label: &str) {
+    let app_owned = app.clone();
+    let lb = label.to_string();
+    std::thread::spawn(move || {
+        for ms in [220u64, 520] {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+            let a = app_owned.clone();
+            let l = lb.clone();
+            let _ = app_owned.run_on_main_thread(move || {
+                if let Some(w) = a.get_webview_window(&l) {
+                    fix_borderless_window(&w);
+                    let dark = a.state::<AppState>().glass_theme.lock().unwrap().as_str() != "light";
+                    apply_window_glass_to(&a, &l, dark);
+                }
+            });
+        }
+    });
+}
+
+#[cfg(not(windows))]
+fn fix_borderless_window(_w: &WebviewWindow) {}
+
+/// 按当前窗口位置/主题重新套用毛玻璃与圆角裁剪。
+/// - 毛玻璃统一用 SetWindowCompositionAttribute(ACCENT_ENABLE_ACRYLICBLURBEHIND)：系统只负责把窗口后面的
+///   桌面糊化并叠一点很淡的同色系 tint，深浅底色交给页面 CSS 的玻璃变量，透明观感才和设计稿一致
+///   （DWM 的 SystemBackdrop=Acrylic 自带几乎不透明的系统 tint，叠上页面底色后看起来像实心灰块）。
+/// 记录每个窗口最近一次已套用的圆角/毛玻璃几何 (w, h, maximized, dark)，避免 Resized → SetWindowRgn → Resized 自触发循环
+static GLASS_GEOM_LAST: std::sync::OnceLock<Mutex<std::collections::HashMap<String, (i32, i32, bool, bool)>>> = std::sync::OnceLock::new();
+fn glass_geom_map() -> &'static Mutex<std::collections::HashMap<String, (i32, i32, bool, bool)>> {
+    GLASS_GEOM_LAST.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+/// - 圆角用 SetWindowRgn 裁：主窗口未最大化时四周内缩 16px 作为透明阴影边，圆角 10px（与进度小窗一致）；
+///   最大化时裁满整个窗口；进度小窗与卡片等大，圆角 10px。
+#[cfg(windows)]
+fn apply_window_glass_to(app: &AppHandle, label: &str, dark: bool) {
+    let Some(w) = app.get_webview_window(label) else { return };
+    let Ok(hwnd) = w.hwnd() else { return };
+    if hwnd.0.is_null() {
+        return;
+    }
+    #[repr(C)]
+    struct RectT {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+    #[repr(C)]
+    struct AccentPolicy {
+        accent_state: u32,
+        accent_flags: u32,
+        gradient_color: u32,
+        animation_id: u32,
+    }
+    #[repr(C)]
+    struct WindowCompositionAttribData {
+        attrib: u32,
+        data: *mut c_void,
+        size_of_data: usize,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetWindowRect(hwnd: *mut c_void, rect: *mut RectT) -> i32;
+        fn IsWindowVisible(hwnd: *mut c_void) -> i32;
+        fn SetWindowRgn(hwnd: *mut c_void, rgn: *mut c_void, redraw: i32) -> i32;
+        fn SetWindowCompositionAttribute(
+            hwnd: *mut c_void,
+            data: *mut WindowCompositionAttribData,
+        ) -> i32;
+    }
+    #[link(name = "gdi32")]
+    extern "system" {
+        fn CreateRoundRectRgn(
+            x1: i32,
+            y1: i32,
+            x2: i32,
+            y2: i32,
+            w: i32,
+            h: i32,
+        ) -> *mut c_void;
+    }
+    let scale = w.scale_factor().unwrap_or(1.0).max(1.0);
+    let maximized = w.is_maximized().unwrap_or(false);
+    unsafe {
+        let mut rc = RectT { left: 0, top: 0, right: 0, bottom: 0 };
+        if GetWindowRect(hwnd.0, &mut rc) != 0 {
+            let ww = (rc.right - rc.left).max(1);
+            let hh = (rc.bottom - rc.top).max(1);
+            // 阴影边统一为 0：WCA 亚克力会铺满整个窗口矩形、不跟随 Region 裁切，
+            // 之前主窗四周留 16px「透明阴影边」时会被亚克力填成一圈硬边矩形色带。
+            // 现在窗口矩形本身就是圆角卡片，由系统 DWM 负责窗口外阴影。
+            let (inset, radius): (f64, f64) = if label == "main" {
+                if maximized {
+                    (0.0, 0.0)
+                } else {
+                    (0.0, 10.0 * scale)
+                }
+            } else if dlg_is_label(label) {
+                (0.0, 14.0 * scale)
+            } else {
+                (0.0, 10.0 * scale)
+            };
+            // 圆角：WCA 亚克力永远铺满整个窗口矩形、不跟随 SetWindowRgn，但 Win11 的 DWM 圆角偏好
+            // (DWMWA_WINDOW_CORNER_PREFERENCE=ROUND) 会把窗口连同亚克力底一起裁成圆角并保留系统阴影，实测有效。
+            // 主窗最大化时取消圆角（贴满屏幕），其余时候统一圆角。
+            let _ = (inset, radius, ww, hh);
+            {
+                use windows::Win32::Foundation::HWND;
+                use windows::Win32::Graphics::Dwm::{
+                    DwmSetWindowAttribute, DWM_WINDOW_CORNER_PREFERENCE, DWMWA_WINDOW_CORNER_PREFERENCE,
+                    DWMWCP_DONOTROUND, DWMWCP_ROUND,
+                };
+                let pref = if label == "main" && maximized { DWMWCP_DONOTROUND } else { DWMWCP_ROUND };
+                let hr = DwmSetWindowAttribute(
+                    HWND(hwnd.0),
+                    DWMWA_WINDOW_CORNER_PREFERENCE,
+                    &pref as *const DWM_WINDOW_CORNER_PREFERENCE as *const core::ffi::c_void,
+                    std::mem::size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+                );
+                if let Err(e) = hr {
+                    dev_log(format!("dwm corner pref err {:?}", e.code()));
+                }
+                // 关闭 DWM 非客户区渲染：去掉窗口外那圈偏重的系统投影（Win11 实测圆角仍保留、亚克力不受影响），
+                // 窗口边缘改由页面 1px 描边交代层次。只在窗口已显示后设，配合 WM_NCPAINT 拦截不会出现经典标题栏。
+                if IsWindowVisible(hwnd.0) != 0 {
+                    use windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE;
+                    let nc: u32 = 1; // DWMNCRP_DISABLED
+                    let hr2 = DwmSetWindowAttribute(
+                        HWND(hwnd.0),
+                        DWMWINDOWATTRIBUTE(2), // DWMWA_NCRENDERING_POLICY
+                        &nc as *const u32 as *const core::ffi::c_void,
+                        std::mem::size_of::<u32>() as u32,
+                    );
+                    if let Err(e) = hr2 {
+                        dev_log(format!("dwm ncrendering err {:?}", e.code()));
+                    }
+                }
+            }
+        }
+        // GradientColor 0xAABBGGRR：只带一点同色系 tint（alpha 0x66），把桌面模糊透出来
+        let custom_tint: Option<u32> = app
+            .try_state::<AppState>()
+            .and_then(|st| *st.glass_custom.lock().unwrap())
+            .map(|(r, g, b, a)| ((a as u32) << 24) | ((b as u32) << 16) | ((g as u32) << 8) | (r as u32));
+        let tint: u32 = custom_tint.unwrap_or_else(|| if dark { 0x66_18_16_15 } else { 0x66_FB_FC_FD });
+        let mut policy = AccentPolicy {
+            accent_state: 4, // ACCENT_ENABLE_ACRYLICBLURBEHIND
+            accent_flags: 2,
+            gradient_color: tint,
+            animation_id: 0,
+        };
+        let mut data = WindowCompositionAttribData {
+            attrib: 19, // WCA_ACCENT_POLICY
+            data: &mut policy as *mut AccentPolicy as *mut c_void,
+            size_of_data: std::mem::size_of::<AccentPolicy>(),
+        };
+        let _ = SetWindowCompositionAttribute(hwnd.0, &mut data);
+    }
+}
+
+#[cfg(not(windows))]
+fn apply_window_glass_to(_app: &AppHandle, _label: &str, _dark: bool) {}
+
+/// 前端切换深浅主题时同步两扇窗口的毛玻璃明暗
+#[tauri::command]
+fn set_window_theme(app: AppHandle, state: State<AppState>, theme: String) {
+    let dark = theme != "light";
+    *state.glass_theme.lock().unwrap() = theme.clone();
+    apply_window_glass_to(&app, "main", dark);
+    apply_window_glass_to(&app, "dlg", dark);
+    apply_window_glass_to(&app, "dlg-sub", dark);
+    apply_window_glass_to(&app, "menulab", dark);
+    apply_window_glass_to(&app, "menupop", dark);
+    apply_window_glass_to(&app, "menupop2", dark);
+    let _ = app.emit_to("dlg", "app-theme", theme.clone());
+    let _ = app.emit_to("dlg-sub", "app-theme", theme.clone());
+    let labels: Vec<String> = state.tasks.lock().unwrap().keys().cloned().collect();
+    for label in labels {
+        apply_window_glass_to(&app, &label, dark);
+        // 正在进行的进度小窗也要把页面主题切过去：只换亚克力明暗而页面仍用深色底会变成一块灰窗
+        let _ = app.emit_to(&label, "app-theme", theme.clone());
+    }
+}
+
+/// 调参面板：把菜单参数/面板开关状态广播给全部窗口（主窗、设置窗、二级弹窗、进度窗），
+/// 让所有窗口里的下拉菜单、右键菜单实时套用同一组磨砂参数，并在调参期间暂停 1 秒自动收起。
+/// 调参面板：打开/聚焦独立的可拖动调参小窗口（label = "menulab"）。
+#[tauri::command]
+async fn menu_lab_open_window(app: AppHandle, state: State<'_, AppState>, toggle: Option<bool>) -> Result<(), String> {
+    let do_toggle = toggle.unwrap_or(false);
+    if let Some(win) = app.get_webview_window("menulab") {
+        let vis = win.is_visible().unwrap_or(false);
+        if do_toggle && vis {
+            let _ = win.hide();
+            let _ = app.emit("menu-lab-sync", serde_json::json!({ "kind": "state", "active": false }));
+        } else {
+            let _ = win.unminimize();
+            let _ = win.show();
+            let _ = win.set_focus();
+            let _ = app.emit("menu-lab-sync", serde_json::json!({ "kind": "state", "active": true }));
+        }
+        return Ok(());
+    }
+    let mut wb = WebviewWindowBuilder::new(&app, "menulab", WebviewUrl::App("menulab.html".into()))
+        .title("磨砂实时调参台")
+        .inner_size(430.0, 800.0)
+        .min_inner_size(380.0, 480.0)
+        .resizable(true)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false);
+    if let Some(dir) = &state.dev_data_dir {
+        wb = wb.data_directory(PathBuf::from(dir));
+    }
+    dev_log("menu_lab_open_window: before build");
+    let win = wb.build().map_err(|e| format!("创建调参窗口失败：{}", e))?;
+    dev_log("menu_lab_open_window: built");
+    let _ = app.emit("menu-lab-sync", serde_json::json!({ "kind": "state", "active": true }));
+    let scale = win.scale_factor().unwrap_or(1.0).max(1.0);
+    if scale > 1.01 {
+        let _ = win.set_size(tauri::PhysicalSize::new((430.0 * scale).round() as u32, (800.0 * scale).round() as u32));
+    }
+    if let Some(m) = app.get_webview_window("main") {
+        if let (Ok(mpos), Ok(msz), Ok(sz)) = (m.outer_position(), m.outer_size(), win.outer_size()) {
+            let nx = mpos.x + msz.width as i32 - sz.width as i32 - 28;
+            let ny = mpos.y + 18;
+            let _ = win.set_position(tauri::PhysicalPosition::new(nx.max(mpos.x + 20), ny));
+        }
+    }
+    apply_window_icon(&app, "menulab");
+    fix_borderless_window(&win);
+    let dark_now = state.glass_theme.lock().unwrap().as_str() != "light";
+    apply_window_glass_to(&app, "menulab", dark_now);
+    #[cfg(windows)]
+    show_and_settle_on_ui(&app, &win);
+    #[cfg(not(windows))]
+    {
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+    schedule_borderless_refix(&app, "menulab");
+    let app_ev = app.clone();
+    win.on_window_event(move |ev| {
+        if matches!(ev, tauri::WindowEvent::Destroyed) {
+            let _ = app_ev.emit("menu-lab-sync", serde_json::json!({ "kind": "state", "active": false }));
+        }
+    });
+    Ok(())
+}
+
+/// 用 Win32 ShowWindow(SW_SHOWNOACTIVATE) 显示：tao 的 show() 会顺带 set_focus，即使窗口带
+/// WS_EX_NOACTIVATE 也会把键盘焦点从主窗 webview 抢走（主窗触发 window.blur → 右键菜单立刻被关）。
+#[cfg(windows)]
+fn raw_show_window(win: &WebviewWindow, cmd: i32) {
+    if let Ok(hwnd) = win.hwnd() {
+        let h = hwnd.0;
+        if !h.is_null() {
+            #[link(name = "user32")]
+            extern "system" {
+                fn ShowWindow(hwnd: *mut c_void, cmd: i32) -> i32;
+            }
+            unsafe {
+                ShowWindow(h, cmd);
+            }
+        }
+    }
+}
+
+/// 宿主窗口用 Win32 直接显示/隐藏（绕开 tao 的 visible 状态：raw show 后 tao 仍以为不可见，
+/// 它自己的 hide() 就不会真的收起窗口）。
+#[cfg(windows)]
+fn show_no_activate(win: &WebviewWindow) {
+    raw_show_window(win, 4); // SW_SHOWNOACTIVATE
+}
+
+/// 宿主菜单窗口必须不抢焦点：激活就会让主窗触发 window.blur → 右键菜单被立刻关掉。
+#[cfg(windows)]
+fn set_no_activate(win: &WebviewWindow) {
+    if let Ok(hwnd) = win.hwnd() {
+        let h = hwnd.0;
+        if !h.is_null() {
+            #[link(name = "user32")]
+            extern "system" {
+                fn GetWindowLongPtrW(hwnd: *mut c_void, idx: i32) -> isize;
+                fn SetWindowLongPtrW(hwnd: *mut c_void, idx: i32, v: isize) -> isize;
+            }
+            const GWL_EXSTYLE: i32 = -20;
+            const WS_EX_NOACTIVATE: isize = 0x0800_0000;
+            unsafe {
+                let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+                if ex & WS_EX_NOACTIVATE == 0 {
+                    SetWindowLongPtrW(h, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE);
+                }
+            }
+        }
+    }
+}
+
+/// 宿主菜单窗口的子窗口（WebView2 的 Chrome_WidgetWin）默认会吃掉点击并激活自己，
+/// 导致主窗收到 blur → 主窗的 blur 监听把右键菜单直接关掉（点击菜单项毫无反应）。
+/// 给宿主窗口整棵子树设 WS_EX_NOACTIVATE 并拦 WM_MOUSEACTIVATE 返回 MA_NOACTIVATE，点击不再抢激活。
+#[cfg(windows)]
+unsafe extern "system" fn menu_noactivate_child(
+    hwnd: *mut c_void,
+    msg: u32,
+    wparam: usize,
+    lparam: isize,
+    _id: usize,
+    _refdata: usize,
+) -> isize {
+    #[link(name = "comctl32")]
+    extern "system" {
+        fn DefSubclassProc(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize;
+    }
+    if msg == 0x0021 {
+        return 3; // WM_MOUSEACTIVATE → MA_NOACTIVATE
+    }
+    DefSubclassProc(hwnd, msg, wparam, lparam)
+}
+
+#[cfg(windows)]
+fn suppress_host_activate(win: &WebviewWindow) {
+    let Ok(hwnd) = win.hwnd() else { return };
+    let top = hwnd.0;
+    if top.is_null() {
+        return;
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn EnumChildWindows(
+            parent: *mut c_void,
+            cb: Option<unsafe extern "system" fn(*mut c_void, isize) -> i32>,
+            lparam: isize,
+        ) -> i32;
+    }
+    unsafe extern "system" fn each(child: *mut c_void, _lp: isize) -> i32 {
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetWindowLongPtrW(hwnd: *mut c_void, idx: i32) -> isize;
+            fn SetWindowLongPtrW(hwnd: *mut c_void, idx: i32, v: isize) -> isize;
+        }
+        #[link(name = "comctl32")]
+        extern "system" {
+            fn SetWindowSubclass(
+                hwnd: *mut c_void,
+                proc: unsafe extern "system" fn(*mut c_void, u32, usize, isize, usize, usize) -> isize,
+                id: usize,
+                refdata: usize,
+            ) -> i32;
+        }
+        const GWL_EXSTYLE: i32 = -20;
+        const WS_EX_NOACTIVATE: isize = 0x0800_0000;
+        let ex = unsafe { GetWindowLongPtrW(child, GWL_EXSTYLE) };
+        if ex & WS_EX_NOACTIVATE == 0 {
+            unsafe { SetWindowLongPtrW(child, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE) };
+        }
+        unsafe {
+            let _ = SetWindowSubclass(child, menu_noactivate_child, 0xB203, 0);
+        }
+        1
+    }
+    unsafe {
+        let _ = EnumChildWindows(top, Some(each), 0);
+    }
+}
+
+/// 在 UI 主线程里把宿主窗口按无边框方式显示出来（不抢焦点）。
+#[cfg(windows)]
+fn menu_host_show_clean(app: &AppHandle, win: &WebviewWindow, label: &str, dark: bool) {
+    use std::sync::mpsc;
+    let (tx, rx) = mpsc::channel::<()>();
+    let w = win.clone();
+    let a = app.clone();
+    let lb = label.to_string();
+    let sent = app.run_on_main_thread(move || {
+        set_no_activate(&w);
+        fix_borderless_window(&w);
+        // 先套亚克力再显示：显示后立刻补一次。否则窗口先以“无磨砂”的样子露出来，文字先到、磨砂晚一拍才出现
+        apply_window_glass_to(&a, &lb, dark);
+        show_no_activate(&w);
+        fix_borderless_window(&w);
+        apply_window_glass_to(&a, &lb, dark);
+        suppress_host_activate(&w);
+        let _ = tx.send(());
+    });
+    if sent.is_ok() {
+        let _ = rx.recv_timeout(std::time::Duration::from_millis(1500));
+    }
+}
+
+fn menu_glass_default() -> bool {
+    true
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize, Default)]
+struct MenuHostPayload {
+    #[serde(default)]
+    slot: u8,
+    visible: bool,
+    from: String,
+    theme: String,
+    #[serde(default = "menu_glass_default")]
+    glass: bool,
+    html: String,
+}
+
+static MENU_HOST_STATE: std::sync::OnceLock<
+    Mutex<std::collections::HashMap<u8, MenuHostPayload>>,
+> = std::sync::OnceLock::new();
+
+fn menu_host_map() -> &'static Mutex<std::collections::HashMap<u8, MenuHostPayload>> {
+    MENU_HOST_STATE.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+/// 原生亚克力菜单宿主：把菜单 HTML 显示在独立的系统亚克力窗口里（与设置/关联弹窗一致的模糊方式）。
+/// slot = 1 主菜单窗口 menupop，slot = 2 二级子菜单窗口 menupop2。
+#[tauri::command]
+async fn menu_pop_present(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    slot: Option<u8>,
+    from: String,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    html: String,
+    theme: String,
+    glass: Option<bool>,
+) -> Result<(), String> {
+    let slot = slot.unwrap_or(1);
+    let label = if slot == 2 { "menupop2" } else { "menupop" };
+    let was_visible = menu_host_map()
+        .lock()
+        .unwrap()
+        .get(&slot)
+        .map(|p| p.visible)
+        .unwrap_or(false);
+    {
+        let mut m = menu_host_map().lock().unwrap();
+        m.insert(slot, MenuHostPayload {
+            slot,
+            visible: true,
+            from: from.clone(),
+            theme: theme.clone(),
+            glass: glass.unwrap_or(true),
+            html: html.clone(),
+        });
+    }
+    let dark = theme != "light";
+    let win = if let Some(w) = app.get_webview_window(label) {
+        w
+    } else {
+        let mut wb = WebviewWindowBuilder::new(
+            &app,
+            label,
+            WebviewUrl::App(format!("menupop.html?slot={}", slot).into()),
+        )
+        .title("")
+        .inner_size(w.max(1.0), h.max(1.0))
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(false)
+        .visible(false);
+        if let Some(dir) = &state.dev_data_dir {
+            wb = wb.data_directory(PathBuf::from(dir));
+        }
+        dev_log(format!("menu_pop_present: build {}", label));
+        let w = wb.build().map_err(|e| format!("创建菜单窗口失败：{}", e))?;
+        apply_window_glass_to(&app, label, dark);
+        #[cfg(windows)]
+        fix_borderless_window(&w);
+        w
+    };
+    // 按来源窗口（主窗 / 设置弹窗等）的屏幕位置换算成物理像素
+    let src = app
+        .get_webview_window(&from)
+        .or_else(|| app.get_webview_window("main"));
+    let (scale, origin) = match src.as_ref() {
+        Some(sw) => (
+            sw.scale_factor().unwrap_or(1.0).max(1.0),
+            sw.outer_position().unwrap_or(tauri::PhysicalPosition::new(0, 0)),
+        ),
+        None => (1.0, tauri::PhysicalPosition::new(0, 0)),
+    };
+    let px = origin.x + (x * scale).round() as i32;
+    let py = origin.y + (y * scale).round() as i32;
+    let pw = ((w * scale).ceil() as u32).max(1);
+    let ph = ((h * scale).ceil() as u32).max(1);
+    let _ = win.set_size(tauri::PhysicalSize::new(pw, ph));
+    let _ = win.set_position(tauri::PhysicalPosition::new(px, py));
+    let still = menu_host_map()
+        .lock()
+        .unwrap()
+        .get(&slot)
+        .map(|p| p.visible)
+        .unwrap_or(false);
+    if !still {
+        return Ok(());
+    }
+    #[cfg(windows)]
+    menu_host_show_clean(&app, &win, label, dark);
+    #[cfg(not(windows))]
+    {
+        apply_window_glass_to(&app, label, dark);
+        let _ = win.show();
+    }
+    schedule_borderless_refix(&app, label);
+    if was_visible {
+        /* 菜单已开着（例如勾选菜单项后的刷新）：立即更新内容 */
+        let payload = menu_host_map().lock().unwrap().get(&slot).cloned();
+        if let Some(pl) = payload {
+            let _ = app.emit_to(label, "menu-pop-render", pl);
+        }
+    } else {
+        /* 新弹出：窗口先以空白 + 系统亚克力显示，等 DWM 把模糊合成上来后再注入菜单文字，
+           避免 WebView2 的文字抢在亚克力之前画出来（看起来“先出文字后模糊”） */
+        let app2 = app.clone();
+        let label2 = label.to_string();
+        let dark2 = dark;
+        std::thread::spawn(move || {
+            /* 显示后 ~18ms 再补套一次亚克力，确保 DWM 尽早把模糊合成上来 */
+            std::thread::sleep(std::time::Duration::from_millis(18));
+            let a3 = app2.clone();
+            let l3 = label2.clone();
+            let _ = app2.run_on_main_thread(move || {
+                if let Some(w) = a3.get_webview_window(&l3) {
+                    suppress_host_activate(&w);
+                    apply_window_glass_to(&a3, &l3, dark2);
+                }
+            });
+            /* 再等模糊合成完成（总计 ~85ms）后才把菜单文字注入宿主页面 */
+            std::thread::sleep(std::time::Duration::from_millis(68));
+            let payload = menu_host_map().lock().unwrap().get(&slot).cloned();
+            if let Some(pl) = payload {
+                if pl.visible {
+                    let _ = app2.emit_to(&label2, "menu-pop-render", pl);
+                }
+            }
+        });
+    }
     Ok(())
 }
 
 #[tauri::command]
-fn progress_state(state: State<AppState>) -> serde_json::Value {
-    let init = state.progress_init.lock().unwrap().clone();
-    let result = state.progress_result.lock().unwrap().clone();
-    serde_json::json!({ "init": init, "result": result })
+async fn menu_pop_warm(app: AppHandle, state: State<'_, AppState>, slot: Option<u8>) -> Result<(), String> {
+    let slot = slot.unwrap_or(1);
+    let label = if slot == 2 { "menupop2" } else { "menupop" };
+    if app.get_webview_window(label).is_some() {
+        return Ok(());
+    }
+    let mut wb = WebviewWindowBuilder::new(
+        &app,
+        label,
+        WebviewUrl::App(format!("menupop.html?slot={}", slot).into()),
+    )
+    .title("")
+    .inner_size(2.0, 2.0)
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .resizable(false)
+    .focused(false)
+    .visible(false);
+    if let Some(dir) = &state.dev_data_dir {
+        wb = wb.data_directory(PathBuf::from(dir));
+    }
+    let win = wb.build().map_err(|e| format!("预创建菜单窗口失败：{}", e))?;
+    let dark = state.glass_theme.lock().unwrap().as_str() != "light";
+    #[cfg(windows)]
+    {
+        let w = win.clone();
+        let a = app.clone();
+        let lb = label.to_string();
+        let _ = app.run_on_main_thread(move || {
+            set_no_activate(&w);
+            fix_borderless_window(&w);
+            apply_window_glass_to(&a, &lb, dark);
+            suppress_host_activate(&w);
+        });
+    }
+    #[cfg(not(windows))]
+    {
+        apply_window_glass_to(&app, label, dark);
+    }
+    Ok(())
 }
 
 #[tauri::command]
-fn progress_finish(app: AppHandle, state: State<AppState>, result: serde_json::Value) {
-    *state.progress_result.lock().unwrap() = Some(result.clone());
-    let _ = app.emit_to("progress", "progress-result", result);
-}
-
-/// 需要输入密码时：暂时隐藏进度窗、显示主窗口
-#[tauri::command]
-fn progress_show_main(app: AppHandle) {
-    if let Some(w) = app.get_webview_window("progress") {
+fn menu_pop_hide(app: AppHandle, slot: Option<u8>) {
+    let slot = slot.unwrap_or(1);
+    let label = if slot == 2 { "menupop2" } else { "menupop" };
+    if let Some(p) = menu_host_map().lock().unwrap().get_mut(&slot) {
+        p.visible = false;
+    }
+    if let Some(w) = app.get_webview_window(label) {
+        #[cfg(windows)]
+        raw_show_window(&w, 0); // SW_HIDE
+        #[cfg(not(windows))]
         let _ = w.hide();
     }
-    if let Some(m) = app.get_webview_window("main") {
-        let _ = m.show();
-        let _ = m.set_focus();
-    }
+    let _ = app.emit_to(label, "menu-pop-clear", serde_json::json!({ "slot": slot }));
 }
 
-/// 密码输入完毕：隐藏主窗口、恢复进度窗
 #[tauri::command]
-fn progress_resume(app: AppHandle) {
-    if let Some(m) = app.get_webview_window("main") {
-        let _ = m.hide();
+fn menu_pop_state(slot: Option<u8>) -> Option<MenuHostPayload> {
+    let slot = slot.unwrap_or(1);
+    menu_host_map().lock().unwrap().get(&slot).cloned()
+}
+
+#[tauri::command]
+fn menu_pop_event(app: AppHandle, slot: Option<u8>, kind: String, idx: Option<i64>) {
+    let slot = slot.unwrap_or(1);
+    let from = menu_host_map()
+        .lock()
+        .unwrap()
+        .get(&slot)
+        .map(|p| p.from.clone())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "main".to_string());
+    let _ = app.emit_to(
+        &from,
+        "menu-pop-event",
+        serde_json::json!({ "slot": slot, "kind": kind, "idx": idx.unwrap_or(-1) }),
+    );
+}
+
+#[tauri::command]
+fn menu_lab_broadcast(app: AppHandle, payload: serde_json::Value) {
+    let _ = app.emit("menu-lab-sync", payload);
+}
+
+/// 调参面板：列出当前所有打开的 Webview 窗口供“选择目标窗口”下拉框使用
+#[tauri::command]
+fn menu_lab_windows(app: AppHandle) -> Vec<serde_json::Value> {
+    let mut list: Vec<serde_json::Value> = Vec::new();
+    for (label, _w) in app.webview_windows() {
+        if label == "menulab" || label.starts_with("menupop") { continue; }
+        let title = match label.as_str() {
+            "main" => "主窗口".to_string(),
+            "dlg" => "弹窗窗口（设置 / 提示等）".to_string(),
+            "dlg-sub" => "二级弹窗（文件关联等）".to_string(),
+            l if l.starts_with("progress-") => format!("进度窗口 ({})", l),
+            l => format!("窗口 ({})", l),
+        };
+        list.push(serde_json::json!({ "label": label, "title": title }));
     }
-    if let Some(w) = app.get_webview_window("progress") {
+    list.sort_by(|a, b| {
+        let la = a.get("label").and_then(|v| v.as_str()).unwrap_or("");
+        let lb = b.get("label").and_then(|v| v.as_str()).unwrap_or("");
+        let rank = |s: &str| if s == "main" { 0 } else if s == "dlg" { 1 } else if s == "dlg-sub" { 2 } else { 3 };
+        (rank(la), la).cmp(&(rank(lb), lb))
+    });
+    list
+}
+
+/// 调参面板：把指定窗口提到前台置顶（方便在其他窗口里看菜单效果）
+#[tauri::command]
+fn menu_lab_focus_window(app: AppHandle, label: String) {
+    if let Some(w) = app.get_webview_window(&label) {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
     }
 }
 
-/// 关闭进度小窗并恢复主窗口（若本次流程是从隐藏启动的，直接退出进程，不弹主窗口）
+/// 调参面板：实时设置/恢复所有独立窗口的系统亚克力底色（RGB + 不透明度 A）。
+/// 一次调用即应用到主窗、dlg、dlg-sub 和当前所有进度窗，后续窗口重建/切主题也保持该预览值。
 #[tauri::command]
-fn progress_close(app: AppHandle, state: State<AppState>) {
-    if let Some(w) = app.get_webview_window("progress") {
-        let _ = w.hide();
+fn window_glass_lab(app: AppHandle, state: State<AppState>, r: u8, g: u8, b: u8, a: f64, enabled: bool) {
+    let a8 = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
+    *state.glass_custom.lock().unwrap() = if enabled { Some((r, g, b, a8)) } else { None };
+    let dark = state.glass_theme.lock().unwrap().as_str() != "light";
+    apply_window_glass_to(&app, "main", dark);
+    apply_window_glass_to(&app, "dlg", dark);
+    apply_window_glass_to(&app, "dlg-sub", dark);
+    let labels: Vec<String> = state.tasks.lock().unwrap().keys().cloned().collect();
+    for label in labels {
+        apply_window_glass_to(&app, &label, dark);
     }
-    *state.progress_init.lock().unwrap() = None;
-    *state.progress_result.lock().unwrap() = None;
-    let from_hidden = {
-        let mut g = state.progress_from_hidden.lock().unwrap();
-        let v = *g;
-        *g = false;
-        v
+}
+
+/// 取消时把登记过的半成品路径从磁盘立即摘掉（句柄未释放则由后台线程继续重试）
+fn purge_cancel_paths(paths: &Arc<Mutex<Vec<PathBuf>>>) {
+    let list: Vec<PathBuf> = paths.lock().unwrap().clone();
+    for p in list {
+        if p.exists() && !sevenz::try_remove_file(&p) {
+            std::thread::spawn(move || sevenz::force_remove_file(&p));
+        }
+    }
+}
+
+/// 暂停 / 继续压缩工作线程：挂起 OS 线程，7z.dll 的编码工作随之停住，恢复后从断点继续
+#[cfg(windows)]
+fn set_worker_paused(task: &ProgressTask, want: bool) {
+    if task.paused.load(Ordering::Relaxed) == want {
+        return;
+    }
+    let tid = *task.worker_tid.lock().unwrap();
+    if let Some(tid) = tid {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn OpenThread(access: u32, inherit: i32, tid: u32) -> *mut c_void;
+            fn SuspendThread(h: *mut c_void) -> u32;
+            fn ResumeThread(h: *mut c_void) -> u32;
+            fn CloseHandle(h: *mut c_void) -> i32;
+        }
+        const THREAD_SUSPEND_RESUME: u32 = 0x0002;
+        unsafe {
+            let h = OpenThread(THREAD_SUSPEND_RESUME, 0, tid);
+            if !h.is_null() {
+                if want {
+                    SuspendThread(h);
+                } else {
+                    ResumeThread(h);
+                }
+                CloseHandle(h);
+                task.paused.store(want, Ordering::Relaxed);
+            }
+        }
+    } else if !want {
+        task.paused.store(false, Ordering::Relaxed);
+    }
+}
+
+#[cfg(not(windows))]
+fn set_worker_paused(_task: &ProgressTask, _want: bool) {}
+
+#[tauri::command]
+fn pause_compress(window: WebviewWindow, state: State<AppState>, paused: bool) {
+    if let Some(t) = task_from_window(&state, &window, None) {
+        set_worker_paused(&t, paused);
+    }
+}
+
+/* ---------------- 独立进度小窗（多任务：每个任务一扇 progress-N 窗口） ---------------- */
+
+/// 为新任务计算进度窗位置：默认屏幕居中，多个任务依次向右下错开，避免窗口完全重叠。
+fn place_progress_window(app: &AppHandle, label: &str, seq: u64) {
+    let Some(win) = app.get_webview_window(label) else { return };
+    let Ok(size) = win.outer_size() else { return };
+    let monitor = app
+        .get_webview_window("main")
+        .and_then(|m| m.current_monitor().ok().flatten())
+        .or_else(|| win.primary_monitor().ok().flatten());
+    let (mx, my, mw, mh) = match monitor {
+        Some(m) => {
+            let p = m.position();
+            let sz = m.size();
+            (p.x, p.y, sz.width as i32, sz.height as i32)
+        }
+        None => (0, 0, 1920, 1080),
     };
-    if from_hidden {
+    let w = size.width as i32;
+    let h = size.height as i32;
+    let base_x = mx + ((mw - w) / 2).max(10);
+    let base_y = my + ((mh - h) / 2).max(10);
+    let k = ((seq.saturating_sub(1)) % 7) as i32;
+    let x = (base_x + k * 30).min(mx + mw - w - 12).max(mx + 12);
+    let y = (base_y + k * 26).min(my + mh - h - 12).max(my + 12);
+    let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
+/// 创建并显示一个新的进度小窗；返回任务 id（即窗口 label，如 progress-1）。
+/// 主窗口保持可见（B7）：只有窗口本就在隐藏启动流程中时才不会显示主窗。
+#[tauri::command]
+async fn progress_open(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    init: serde_json::Value,
+) -> Result<String, String> {
+    let seq = state.task_seq.fetch_add(1, Ordering::Relaxed) + 1;
+    let label = format!("progress-{}", seq);
+    dev_log(format!("progress_open enter {} kind={}", label, init.get("kind").and_then(|v| v.as_str()).unwrap_or("?")));
+    let from_hidden = *state.cli_hidden_origin.lock().unwrap();
+    let task = Arc::new(ProgressTask::new(label.clone(), from_hidden));
+    *task.init.lock().unwrap() = Some(init.clone());
+    state.tasks.lock().unwrap().insert(label.clone(), task);
+
+    let mut wb = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("progress.html".into()))
+        .title("BunnyZip")
+        .inner_size(392.0, 330.0)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(false)
+        .skip_taskbar(false)
+        .visible(false);
+    if let Some(dir) = &state.dev_data_dir {
+        wb = wb.data_directory(PathBuf::from(dir));
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetCurrentThreadId() -> u32;
+        }
+        dev_log(format!("progress_open build on tid={}", unsafe { GetCurrentThreadId() }));
+    }
+    let win = wb.build().map_err(|e| {
+            dev_log(format!("progress_open build ERR {}: {}", label, e));
+            state.tasks.lock().unwrap().remove(&label);
+            format!("创建进度窗口失败：{}", e)
+        })?;
+    dev_log(format!("progress_open built {} vis={:?}", label, win.is_visible()));
+    apply_window_icon(&app, &label);
+    fix_borderless_window(&win);
+    let dark_now = state.glass_theme.lock().unwrap().as_str() != "light";
+    apply_window_glass_to(&app, &label, dark_now);
+    place_progress_window(&app, &label, seq);
+    // 显示、聚焦、清样式、hide→show 重建框架这一套全部放到 UI 主线程同步执行：
+    // 在 tokio 线程跨线程调用 ShowWindow/SetWindowSubclass 会被异步合并或失败（sub=0），
+    // 原生标题栏就清不掉。
+    #[cfg(windows)]
+    show_and_settle_on_ui(&app, &win);
+    #[cfg(not(windows))]
+    {
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+    schedule_borderless_refix(&app, &label);
+    dev_log(format!("progress_open {} vis={:?}", label, win.is_visible()));
+    let _ = app.emit_to(&label, "progress-init", init);
+    Ok(label)
+}
+
+/* ---------------- 独立弹窗窗口（方案 C：弹窗本身就是一扇真毛玻璃窗口） ---------------- */
+
+/// 独立弹窗窗口的状态：label -> (kind, payload)。主弹窗窗口用 "dlg"，
+/// 从设置弹窗里再打开的二级弹窗（文件关联）用 "dlg-sub"，两扇窗口可以同时存在。
+static DLG_STATES: std::sync::OnceLock<Mutex<std::collections::HashMap<String, (String, serde_json::Value)>>> =
+    std::sync::OnceLock::new();
+fn dlg_states() -> &'static Mutex<std::collections::HashMap<String, (String, serde_json::Value)>> {
+    DLG_STATES.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+/// 某个窗口标签是不是独立弹窗窗口
+fn dlg_is_label(label: &str) -> bool {
+    label == "dlg" || label == "dlg-sub"
+}
+
+/// 把弹窗窗口摆到主窗口正中间；主窗不可见时摆到主屏中央
+fn place_dialog_window(app: &AppHandle, label: &str) {
+    let Some(win) = app.get_webview_window(label) else { return };
+    let Ok(size) = win.outer_size() else { return };
+    let w = size.width as i32;
+    let h = size.height as i32;
+    let anchor = app.get_webview_window("main").and_then(|m| {
+        if m.is_visible().unwrap_or(false) {
+            m.outer_position().ok().zip(m.outer_size().ok())
+        } else {
+            None
+        }
+    });
+    let (x, y) = match anchor {
+        Some((p, s)) => (
+            p.x + (s.width as i32 - w) / 2,
+            p.y + (s.height as i32 - h) / 2,
+        ),
+        None => {
+            let mon = win
+                .primary_monitor()
+                .ok()
+                .flatten()
+                .or_else(|| app.get_webview_window("main").and_then(|m| m.current_monitor().ok().flatten()));
+            match mon {
+                Some(m) => {
+                    let p = m.position();
+                    let s = m.size();
+                    (
+                        p.x + ((s.width as i32 - w) / 2).max(8),
+                        p.y + ((s.height as i32 - h) / 2).max(8),
+                    )
+                }
+                None => (200, 160),
+            }
+        }
+    };
+    let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
+/// 打开独立弹窗窗口。页面复用 index.html（?dlg=<kind>），弹窗 DOM/样式/逻辑全部沿用主页面那一套，
+/// 只是把窗口本身做成一块圆角 + 亚克力的面板，由系统 DWM 把窗口后面的主界面糊化。
+#[tauri::command]
+async fn dialog_open(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    kind: String,
+    width: f64,
+    height: f64,
+    payload: Option<serde_json::Value>,
+    label: Option<String>,
+) -> Result<(), String> {
+    let lb = match label.as_deref() {
+        Some("dlg-sub") => "dlg-sub".to_string(),
+        _ => "dlg".to_string(),
+    };
+    dev_log(format!("dialog_open enter kind={} size={}x{} label={}", kind, width, height, lb));
+    let pv = payload.unwrap_or(serde_json::Value::Null);
+    dlg_states().lock().unwrap().insert(lb.clone(), (kind.clone(), pv.clone()));
+    let init_payload = serde_json::json!({ "kind": kind, "payload": pv, "label": lb });
+    if let Some(win) = app.get_webview_window(&lb) {
+        // 复用同一扇弹窗窗口承载新的弹窗：换尺寸并重新居中，再把新内容推给弹窗页
+        let scale = win.scale_factor().unwrap_or(1.0).max(1.0);
+        if width > 0.0 && height > 0.0 {
+            let _ = win.set_size(tauri::PhysicalSize::new(
+                (width * scale).round() as u32,
+                (height * scale).round() as u32,
+            ));
+            place_dialog_window(&app, &lb);
+        }
+        let _ = app.emit_to(&lb, "dialog-init", init_payload);
+        let _ = win.show();
+        let _ = win.set_focus();
+        return Ok(());
+    }
+    let url = WebviewUrl::App(format!("index.html?dlg={}", kind).into());
+    let mut wb = WebviewWindowBuilder::new(&app, lb.clone(), url)
+        .title("BunnyZip")
+        .inner_size(width, height)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false);
+    if let Some(dir) = &state.dev_data_dir {
+        wb = wb.data_directory(PathBuf::from(dir));
+    }
+    let win = wb.build().map_err(|e| {
+        dev_log(format!("dialog_open build ERR: {}", e));
+        format!("创建弹窗窗口失败：{}", e)
+    })?;
+    apply_window_icon(&app, &lb);
+    fix_borderless_window(&win);
+    // 建窗时 tao 以物理像素套用尺寸（未乘 DPI 缩放），这里按实际缩放比改回物理尺寸，避免高分屏下内容被裁
+    let scale = win.scale_factor().unwrap_or(1.0).max(1.0);
+    if scale > 1.01 {
+        let _ = win.set_size(tauri::PhysicalSize::new(
+            (width * scale).round() as u32,
+            (height * scale).round() as u32,
+        ));
+    }
+    let dark_now = state.glass_theme.lock().unwrap().as_str() != "light";
+    apply_window_glass_to(&app, &lb, dark_now);
+    place_dialog_window(&app, &lb);
+    #[cfg(windows)]
+    show_and_settle_on_ui(&app, &win);
+    #[cfg(not(windows))]
+    {
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+    schedule_borderless_refix(&app, &lb);
+    dev_log("dialog_open built");
+    let _ = app.emit_to(&lb, "dialog-init", init_payload.clone());
+    let _ = init_payload;
+    Ok(())
+}
+
+/// 弹窗页加载完成后查询自己该显示哪种弹窗（避免 dialog-init 事件比页面先到而丢失）
+#[tauri::command]
+fn dialog_state(window: WebviewWindow) -> serde_json::Value {
+    let label = window.label().to_string();
+    if !dlg_is_label(&label) {
+        return serde_json::json!({ "kind": null, "payload": null, "label": label });
+    }
+    let st = dlg_states().lock().unwrap().get(&label).cloned();
+    match st {
+        Some((kind, payload)) => serde_json::json!({ "kind": kind, "payload": payload, "label": label }),
+        None => serde_json::json!({ "kind": null, "payload": null, "label": label }),
+    }
+}
+
+/// 独立弹窗窗口 → 主窗口（以及其它弹窗窗口）：按钮动作、输入结果等回传
+#[tauri::command]
+fn dlg_post(app: AppHandle, msg: serde_json::Value) {
+    let _ = app.emit("dlg-post", msg);
+}
+
+/// 主窗口 → 独立弹窗窗口：内容更新（如更新下载进度）
+#[tauri::command]
+fn dlg_send(app: AppHandle, msg: serde_json::Value) {
+    let _ = app.emit("main-post", msg);
+}
+
+/// 弹窗内容尺寸变化时由前端调用：按内容重设窗口逻辑尺寸并重新居中
+#[tauri::command]
+fn dialog_resize(app: AppHandle, width: f64, height: f64, label: Option<String>) {
+    let lb = match label.as_deref() {
+        Some("dlg-sub") => "dlg-sub".to_string(),
+        _ => "dlg".to_string(),
+    };
+    let Some(win) = app.get_webview_window(&lb) else { return };
+    let scale = win.scale_factor().unwrap_or(1.0).max(1.0);
+    let _ = win.set_size(tauri::PhysicalSize::new(
+        (width * scale).round() as u32,
+        (height * scale).round() as u32,
+    ));
+    place_dialog_window(&app, &lb);
+}
+
+/// 弹窗窗口里改了设置后，通过后端把最新设置推给主窗口（跨窗口事件从后端发更稳）
+#[tauri::command]
+fn dlg_settings_emit(app: AppHandle, json: String) {
+    let _ = app.emit_to("main", "dlg-settings-changed", serde_json::json!({ "json": json }));
+}
+
+#[tauri::command]
+fn dialog_close(app: AppHandle, label: Option<String>) {
+    let lb = match label.as_deref() {
+        Some("dlg-sub") => "dlg-sub".to_string(),
+        _ => "dlg".to_string(),
+    };
+    if let Some(win) = app.get_webview_window(&lb) {
+        let _ = win.close();
+    }
+}
+
+#[tauri::command]
+fn dialog_focus(app: AppHandle, label: Option<String>) {
+    let lb = match label.as_deref() {
+        Some("dlg-sub") => "dlg-sub".to_string(),
+        _ => "dlg".to_string(),
+    };
+    if let Some(win) = app.get_webview_window(&lb) {
+        let _ = win.set_focus();
+    }
+}
+
+#[tauri::command]
+fn progress_state(window: WebviewWindow, state: State<AppState>) -> serde_json::Value {
+    let label = window.label().to_string();
+    let task = state.tasks.lock().unwrap().get(&label).cloned();
+    match task {
+        Some(t) => {
+            let init = t.init.lock().unwrap().clone();
+            let result = t.result.lock().unwrap().clone();
+            serde_json::json!({ "init": init, "result": result })
+        }
+        None => serde_json::json!({ "init": null, "result": null }),
+    }
+}
+
+#[tauri::command]
+fn progress_finish(
+    app: AppHandle,
+    state: State<AppState>,
+    task_id: String,
+    result: serde_json::Value,
+) -> Result<(), String> {
+    dev_log(format!("progress_finish task_id={} label={}", task_id, state.tasks.lock().unwrap().get(&task_id).map(|t| t.label.clone()).unwrap_or_default()));
+    let t = task_by_id(&state, &task_id)?;
+    *t.result.lock().unwrap() = Some(result.clone());
+    let _ = app.emit_to(&t.label, "progress-result", result);
+    Ok(())
+}
+
+/// 需要输入密码时：隐藏启动流程暂时隐藏进度窗、显示主窗口；普通（主窗可见）任务只把主窗提到前台。
+#[tauri::command]
+fn progress_show_main(app: AppHandle, state: State<AppState>, task_id: Option<String>) {
+    let task = task_id
+        .as_deref()
+        .and_then(|id| state.tasks.lock().unwrap().get(id).cloned());
+    let hidden_flow = task.as_ref().map(|t| t.from_hidden).unwrap_or(false);
+    if hidden_flow {
+        if let Some(t) = task.as_ref() {
+            if let Some(w) = app.get_webview_window(&t.label) {
+                let _ = w.hide();
+            }
+        }
+    }
+    if let Some(m) = app.get_webview_window("main") {
+        let _ = m.show();
+        let _ = m.set_focus();
+    }
+}
+
+/// 密码输入完毕：隐藏启动流程恢复显示进度窗并重新隐藏主窗；普通任务保持主窗可见，仅聚焦进度窗。
+#[tauri::command]
+fn progress_resume(app: AppHandle, state: State<AppState>, task_id: Option<String>) {
+    let task = task_id
+        .as_deref()
+        .and_then(|id| state.tasks.lock().unwrap().get(id).cloned());
+    let hidden_flow = task.as_ref().map(|t| t.from_hidden).unwrap_or(false);
+    if hidden_flow {
+        if let Some(m) = app.get_webview_window("main") {
+            let _ = m.hide();
+        }
+    }
+    if let Some(t) = task.as_ref() {
+        if let Some(w) = app.get_webview_window(&t.label) {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    }
+}
+
+/// 关闭进度小窗并清理任务：取消该任务的进行中工作、清理半成品；
+/// 隐藏启动流程且已无任务时退出进程，否则回到主窗口。
+#[tauri::command]
+fn progress_close(
+    app: AppHandle,
+    state: State<AppState>,
+    window: WebviewWindow,
+    task_id: Option<String>,
+) {
+    let id = task_id.unwrap_or_else(|| window.label().to_string());
+    dev_log(format!("progress_close id={} from={}", id, window.label()));
+    if id == "main" {
+        return;
+    }
+    let task = state.tasks.lock().unwrap().remove(&id);
+    if let Some(t) = task.as_ref() {
+        t.cancel.store(true, Ordering::Relaxed);
+        set_worker_paused(t, false);
+        purge_cancel_paths(&t.cancel_paths);
+    }
+    if let Some(w) = app.get_webview_window(&id) {
+        let _ = w.destroy();
+    }
+    let no_tasks = state.tasks.lock().unwrap().is_empty();
+    let hidden_origin = *state.cli_hidden_origin.lock().unwrap();
+    if no_tasks && hidden_origin {
         app.exit(0);
         return;
     }
     if let Some(m) = app.get_webview_window("main") {
         let _ = m.show();
         let _ = m.set_focus();
-        let _ = m.emit("progress-closed", ());
     }
+    // 只通知主窗口（原来用窗口 emit 全局广播，会把其它进度小窗也一起刷成「取消/关闭」）
+    let _ = app.emit_to("main", "progress-closed", ());
 }
 
 /// 启动时以隐藏方式进入进度流程，若前置步骤失败则恢复显示主窗口
@@ -536,6 +2152,7 @@ fn show_main_window(app: AppHandle, state: State<AppState>) {
 async fn encrypt_archive(
     app: AppHandle,
     state: State<'_, AppState>,
+    task_id: Option<String>,
     password: Option<String>,
     level: Option<u32>,
 ) -> Result<ArchiveInfo, String> {
@@ -563,8 +2180,12 @@ async fn encrypt_archive(
     };
     let lvl = level.unwrap_or(5).min(9);
     let tmp_suffix = format!("encnew.{}", fmt_name);
-    let cancel = Arc::new(AtomicBool::new(false));
-    *state.cancel.lock().unwrap() = Some(cancel.clone());
+    let task = task_or_temp(&state, task_id.as_deref());
+    let ev_task = task.clone();
+    let cancel = task.cancel.clone();
+    cancel.store(false, Ordering::Relaxed);
+    task.paused.store(false, Ordering::Relaxed);
+    let enc_paths = task.cancel_paths.clone();
     let path2 = archive_path.clone();
     let new_pw2 = new_pw.clone();
     let cancel2 = cancel.clone();
@@ -581,6 +2202,7 @@ async fn encrypt_archive(
         let _ = std::fs::remove_dir_all(&tmp_dir);
         std::fs::create_dir_all(&tmp_dir).map_err(|e| format!("无法创建临时目录：{}", e))?;
         let app_ex = app.clone();
+        let ev_task_e = ev_task.clone();
         let ex = archive.extract_all(
             &tmp_dir,
             cancel2.clone(),
@@ -593,12 +2215,12 @@ async fn encrypt_archive(
                 } else {
                     0.0
                 };
-                let _ = app_ex.emit(
-                    "compress-progress",
+                emit_p(&app_ex, &ev_task_e.label, "compress-progress",
                     CompressPayload {
                         done,
                         total,
                         current: cur.map(|s| s.to_string()),
+                        cur_size: 0,
                         out: 0,
                         force,
                         pct: Some(pct),
@@ -627,8 +2249,14 @@ async fn encrypt_archive(
         }
         // 临时输出保留原扩展名（7z.dll 的 zip 处理器按扩展名识别 .zip）
         let tmp_out = archive_tmp_path(&path2, &tmp_suffix);
+        {
+            let mut g = enc_paths.lock().unwrap();
+            g.clear();
+            g.push(tmp_out.clone());
+        }
         let _ = std::fs::remove_file(&tmp_out);
         let app_cp = app.clone();
+        let ev_task2 = ev_task.clone();
         let cp = sevenz::compress(
             &children,
             &tmp_out,
@@ -637,19 +2265,19 @@ async fn encrypt_archive(
             new_pw2.as_deref(),
             0,
             cancel2.clone(),
-            move |done, total, cur, out, force| {
+            move |done, total, cur, cur_size, out, force| {
                 let pct = 35.0
                     + if total > 0 {
                         (done as f64 / total as f64 * 65.0).min(65.0)
                     } else {
                         0.0
                     };
-                let _ = app_cp.emit(
-                    "compress-progress",
+                emit_p(&app_cp, &ev_task2.label, "compress-progress",
                     CompressPayload {
                         done,
                         total,
                         current: cur.map(|s| s.to_string()),
+                        cur_size,
                         out,
                         force,
                         pct: Some(pct),
@@ -692,7 +2320,6 @@ async fn encrypt_archive(
         }
     })
     .await;
-    *state.cancel.lock().unwrap() = None;
     match res {
         Ok(Ok(arc)) => {
             let info = arc.info();
@@ -735,24 +2362,27 @@ fn pw_delete(id: u32) -> Result<Vec<pwmgr::PwEntry>, String> {
 async fn test_archive(
     app: AppHandle,
     state: State<'_, AppState>,
+    task_id: Option<String>,
     password: Option<String>,
 ) -> Result<TestStats, String> {
-    let mut archive = state
-        .archive
-        .lock()
-        .unwrap()
-        .take()
-        .ok_or_else(|| "没有打开的压缩包".to_string())?;
-    if password.is_some() {
-        archive.set_password(password);
-    }
-    let cancel = Arc::new(AtomicBool::new(false));
-    *state.cancel.lock().unwrap() = Some(cancel.clone());
-
+    let task = task_or_temp(&state, task_id.as_deref());
+    let (archive_path, saved_pw) = {
+        let g = state.archive.lock().unwrap();
+        let ar = g.as_ref().ok_or_else(|| "没有打开的压缩包".to_string())?;
+        (ar.path.clone(), ar.password().map(|s| s.to_string()))
+    };
+    let pw = password.filter(|s| !s.is_empty()).or(saved_pw);
+    // 测试只读：用独立副本，不占用主窗口当前打开的压缩包
+    let archive = sevenz::open_with_password(&archive_path, pw.as_deref())?;
+    task.cancel.store(false, Ordering::Relaxed);
+    let cancel = task.cancel.clone();
+    let ev_task = task.clone();
     let app2 = app.clone();
-    let (archive, res) = tauri::async_runtime::spawn_blocking(move || {
-        let r = archive.test(cancel, move |done, total, cur, force| {
-            let _ = app2.emit(
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        archive.test(cancel, move |done, total, cur, force| {
+            emit_p(
+                &app2,
+                &ev_task.label,
                 "extract-progress",
                 ProgressPayload {
                     done,
@@ -761,14 +2391,10 @@ async fn test_archive(
                     force,
                 },
             );
-        });
-        (archive, r)
+        })
     })
     .await
     .map_err(|e| format!("测试线程异常：{}", e))?;
-
-    *state.cancel.lock().unwrap() = None;
-    *state.archive.lock().unwrap() = Some(archive);
     res
 }
 
@@ -777,6 +2403,7 @@ async fn test_archive(
 async fn archive_update(
     app: AppHandle,
     state: State<'_, AppState>,
+    task_id: Option<String>,
     add: Vec<String>,
     remove: Vec<String>,
     password: Option<String>,
@@ -803,20 +2430,28 @@ async fn archive_update(
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_else(|| "archive".into())
     ));
-    let cancel = Arc::new(AtomicBool::new(false));
-    *state.cancel.lock().unwrap() = Some(cancel.clone());
+    let task = task_or_temp(&state, task_id.as_deref());
+    let ev_task = task.clone();
+    let cancel = task.cancel.clone();
+    cancel.store(false, Ordering::Relaxed);
+    task.paused.store(false, Ordering::Relaxed);
+    {
+        let mut g = task.cancel_paths.lock().unwrap();
+        g.clear();
+        g.push(tmp.clone());
+    }
 
     let adds: Vec<PathBuf> = add.iter().map(PathBuf::from).collect();
     let app2 = app.clone();
     let tmp2 = tmp.clone();
     let res = match tauri::async_runtime::spawn_blocking(move || {
-        let r = archive.update(&adds, &remove, &tmp2, cancel, move |done, total, cur, out, force| {
-            let _ = app2.emit(
-                "compress-progress",
+        let r = archive.update(&adds, &remove, &tmp2, cancel, move |done, total, cur, cur_size, out, force| {
+            emit_p(&app2, &ev_task.label, "compress-progress",
                 CompressPayload {
                     done,
                     total,
                     current: cur.map(|s| s.to_string()),
+                    cur_size,
                     out,
                     force,
                     pct: None,
@@ -833,10 +2468,9 @@ async fn archive_update(
         Err(e) => Err(format!("修改线程异常：{}", e)),
     };
 
-    *state.cancel.lock().unwrap() = None;
 
     if let Err(e) = res {
-        let _ = std::fs::remove_file(&tmp);
+        sevenz::force_remove_file(&tmp);
         // 恢复原来的压缩包状态
         if let Ok(a) = sevenz::open_with_password(&archive_path, pw.as_deref()) {
             *state.archive.lock().unwrap() = Some(a);
@@ -900,9 +2534,11 @@ fn extracted_file_fresh(path: &Path, size: u64) -> bool {
 async fn open_entry(
     app: AppHandle,
     state: State<'_, AppState>,
+    task_id: Option<String>,
     path: String,
     password: Option<String>,
 ) -> Result<(), String> {
+    let ev_task = task_or_temp(&state, task_id.as_deref());
     let (archive_path, entry_index, entry_path, entry_size, img_indices, pw) = {
         let guard = state.archive.lock().unwrap();
         let archive = guard.as_ref().ok_or_else(|| "没有打开的压缩包".to_string())?;
@@ -969,7 +2605,9 @@ async fn open_entry(
             tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
                 with_cached_archive(&cache, &ap, pw1.as_deref(), |arch| {
                     arch.extract_some(&[clicked], &tr, move |done, total, cur, force| {
-                        let _ = app1.emit(
+                        emit_p(
+                            &app1,
+                            &ev_task.label,
                             "extract-progress",
                             ProgressPayload {
                                 done,
@@ -1097,6 +2735,7 @@ async fn open_entry(
 async fn compress_start(
     app: AppHandle,
     state: State<'_, AppState>,
+    task_id: Option<String>,
     sources: Vec<String>,
     out: String,
     format: String,
@@ -1108,8 +2747,11 @@ async fn compress_start(
         return Err("没有选择要压缩的文件".into());
     }
     let vol_bytes = vol_size.unwrap_or(0);
-    let cancel = Arc::new(AtomicBool::new(false));
-    *state.cancel.lock().unwrap() = Some(cancel.clone());
+    let task = task_or_temp(&state, task_id.as_deref());
+    let ev_task = task.clone();
+    let cancel = task.cancel.clone();
+    cancel.store(false, Ordering::Relaxed);
+    task.paused.store(false, Ordering::Relaxed);
 
     let app2 = app.clone();
     let srcs: Vec<PathBuf> = sources.iter().map(PathBuf::from).collect();
@@ -1119,9 +2761,27 @@ async fn compress_start(
         _ => 7,
     };
     let lvl = level.min(9);
+    let tmp_track = sevenz::compress_tmp_path(&out_path);
+    {
+        let mut g = task.cancel_paths.lock().unwrap();
+        g.clear();
+        g.push(tmp_track.clone());
+    }
+    let worker_tid = task.worker_tid.clone();
+    let paused_flag = task.paused.clone();
+    let tracked = task.cancel_paths.clone();
 
     let res = tauri::async_runtime::spawn_blocking(move || {
-        sevenz::compress(
+        #[cfg(windows)]
+        {
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn GetCurrentThreadId() -> u32;
+            }
+            let tid = unsafe { GetCurrentThreadId() };
+            *worker_tid.lock().unwrap() = Some(tid);
+        }
+        let r = sevenz::compress(
             &srcs,
             &out_path,
             fmt_id,
@@ -1129,13 +2789,13 @@ async fn compress_start(
             password.as_deref(),
             vol_bytes,
             cancel,
-            move |done, total, cur, out_bytes, force| {
-                let _ = app2.emit(
-                    "compress-progress",
+            move |done, total, cur, cur_size, out_bytes, force| {
+                emit_p(&app2, &ev_task.label, "compress-progress",
                     CompressPayload {
                         done,
                         total,
                         current: cur.map(|s| s.to_string()),
+                        cur_size,
                         out: out_bytes,
                         force,
                         pct: None,
@@ -1143,12 +2803,27 @@ async fn compress_start(
                     },
                 );
             },
-        )
+        );
+        #[cfg(windows)]
+        {
+            *worker_tid.lock().unwrap() = None;
+        }
+        paused_flag.store(false, Ordering::Relaxed);
+        // 收尾兜底：无论成功、取消还是失败，都不留下登记的半成品临时文件（成功时已改名/不存在）
+        let list: Vec<PathBuf> = {
+            let mut g = tracked.lock().unwrap();
+            std::mem::take(&mut *g)
+        };
+        for p in list {
+            if p.exists() {
+                sevenz::force_remove_file(&p);
+            }
+        }
+        r
     })
     .await
     .map_err(|e| format!("压缩线程异常：{}", e))?;
 
-    *state.cancel.lock().unwrap() = None;
     res
 }
 
@@ -1191,23 +2866,34 @@ fn quick_compress_target(sources: Vec<String>, fmt: String) -> Result<String, St
     Ok(candidate.to_string_lossy().to_string())
 }
 
-#[tauri::command]
-fn cancel_extract(state: State<AppState>) {
-    if let Some(c) = state.cancel.lock().unwrap().as_ref() {
-        c.store(true, Ordering::Relaxed);
+fn cancel_task(window: &WebviewWindow, state: &AppState, task_id: Option<String>, unpause: bool) {
+    if let Some(t) = task_from_window(state, window, task_id) {
+        // 先恢复被暂停的线程，否则它收不到取消标记、也永远不会走到清理逻辑
+        if unpause {
+            set_worker_paused(&t, false);
+        }
+        t.cancel.store(true, Ordering::Relaxed);
+        // 立刻把正在写入的半成品（.bunnypart / .bunnypart.7z / .zip 等）从目录里摘掉
+        purge_cancel_paths(&t.cancel_paths);
     }
 }
 
 #[tauri::command]
-fn cancel_compress(state: State<AppState>) {
-    if let Some(c) = state.cancel.lock().unwrap().as_ref() {
-        c.store(true, Ordering::Relaxed);
-    }
+fn cancel_extract(window: WebviewWindow, state: State<AppState>, task_id: Option<String>) {
+    cancel_task(&window, &state, task_id, false);
+}
+
+#[tauri::command]
+fn cancel_compress(window: WebviewWindow, state: State<AppState>, task_id: Option<String>) {
+    cancel_task(&window, &state, task_id, true);
 }
 
 #[tauri::command]
 fn take_launch_action(state: State<AppState>) -> Option<LaunchAction> {
-    state.launch.lock().unwrap().take()
+    if let Some(a) = state.launch.lock().unwrap().take() {
+        return Some(a);
+    }
+    state.remote_launch.lock().unwrap().pop_front()
 }
 
 #[tauri::command]
@@ -1657,6 +3343,7 @@ fn delete_archive(state: State<AppState>) -> Result<String, String> {
 async fn archive_rename(
     app: AppHandle,
     state: State<'_, AppState>,
+    task_id: Option<String>,
     path: String,
     new_name: String,
 ) -> Result<ArchiveInfo, String> {
@@ -1733,8 +3420,10 @@ async fn archive_rename(
         .ok_or_else(|| "没有打开的压缩包".to_string())?;
     let tmp = archive_tmp_path(&archive_path, "bunnytmp");
     let _ = std::fs::remove_file(&tmp);
-    let cancel = Arc::new(AtomicBool::new(false));
-    *state.cancel.lock().unwrap() = Some(cancel.clone());
+    let task = task_or_temp(&state, task_id.as_deref());
+    let ev_task = task.clone();
+    let cancel = task.cancel.clone();
+    cancel.store(false, Ordering::Relaxed);
     let app2 = app.clone();
     let tmp2 = tmp.clone();
     let renames = vec![(old_norm, target_norm)];
@@ -1746,13 +3435,13 @@ async fn archive_rename(
             &renames,
             &tmp2,
             cancel,
-            move |done, total, cur, out, force| {
-                let _ = app2.emit(
-                    "compress-progress",
+            move |done, total, cur, cur_size, out, force| {
+                emit_p(&app2, &ev_task.label, "compress-progress",
                     CompressPayload {
                         done,
                         total,
                         current: cur.map(|s| s.to_string()),
+                        cur_size,
                         out,
                         force,
                         pct: None,
@@ -1769,7 +3458,6 @@ async fn archive_rename(
         Ok(r) => r,
         Err(e) => Err(format!("重命名线程异常：{}", e)),
     };
-    *state.cancel.lock().unwrap() = None;
     if let Err(e) = res {
         let _ = std::fs::remove_file(&tmp);
         restore_archive(&state, &archive_path, pw.as_deref());
@@ -1783,6 +3471,7 @@ async fn archive_rename(
 async fn archive_mkdir(
     app: AppHandle,
     state: State<'_, AppState>,
+    task_id: Option<String>,
     dir: String,
     name: String,
     password: Option<String>,
@@ -1851,8 +3540,10 @@ async fn archive_mkdir(
     }
     let tmp = archive_tmp_path(&archive_path, "bunnytmp");
     let _ = std::fs::remove_file(&tmp);
-    let cancel = Arc::new(AtomicBool::new(false));
-    *state.cancel.lock().unwrap() = Some(cancel.clone());
+    let task = task_or_temp(&state, task_id.as_deref());
+    let ev_task = task.clone();
+    let cancel = task.cancel.clone();
+    cancel.store(false, Ordering::Relaxed);
     let app2 = app.clone();
     let tmp2 = tmp.clone();
     let nanos = std::time::SystemTime::now()
@@ -1873,13 +3564,13 @@ async fn archive_mkdir(
             &[],
             &tmp2,
             cancel,
-            move |done, total, cur, out, force| {
-                let _ = app2.emit(
-                    "compress-progress",
+            move |done, total, cur, cur_size, out, force| {
+                emit_p(&app2, &ev_task.label, "compress-progress",
                     CompressPayload {
                         done,
                         total,
                         current: cur.map(|s| s.to_string()),
+                        cur_size,
                         out,
                         force,
                         pct: None,
@@ -1897,7 +3588,6 @@ async fn archive_mkdir(
         Ok(r) => r,
         Err(e) => Err(format!("新建文件夹线程异常：{}", e)),
     };
-    *state.cancel.lock().unwrap() = None;
     if let Err(e) = res {
         let _ = std::fs::remove_file(&tmp);
         restore_archive(&state, &archive_path, pw.as_deref());
@@ -1910,6 +3600,7 @@ async fn archive_mkdir(
 async fn archive_paste(
     app: AppHandle,
     state: State<'_, AppState>,
+    task_id: Option<String>,
     source_path: String,
     paths: Vec<String>,
     dest_dir: String,
@@ -1941,8 +3632,10 @@ async fn archive_paste(
         .ok_or_else(|| "没有打开的压缩包".to_string())?;
     let tmp = archive_tmp_path(&archive_path, "bunnytmp");
     let _ = std::fs::remove_file(&tmp);
-    let cancel = Arc::new(AtomicBool::new(false));
-    *state.cancel.lock().unwrap() = Some(cancel.clone());
+    let task = task_or_temp(&state, task_id.as_deref());
+    let ev_task = task.clone();
+    let cancel = task.cancel.clone();
+    cancel.store(false, Ordering::Relaxed);
     let app2 = app.clone();
     let tmp2 = tmp.clone();
     let src_p = PathBuf::from(&source_path);
@@ -2090,13 +3783,13 @@ async fn archive_paste(
                 &[],
                 &tmp2,
                 cancel,
-                move |done, total, cur, out, force| {
-                    let _ = app3.emit(
-                        "compress-progress",
+                move |done, total, cur, cur_size, out, force| {
+                    emit_p(&app3, &ev_task.label, "compress-progress",
                         CompressPayload {
                             done,
                             total,
                             current: cur.map(|s| s.to_string()),
+                            cur_size,
                             out,
                             force,
                             pct: None,
@@ -2115,7 +3808,6 @@ async fn archive_paste(
         Ok(r) => r,
         Err(e) => Err(format!("粘贴线程异常：{}", e)),
     };
-    *state.cancel.lock().unwrap() = None;
     if let Err(e) = res {
         let _ = std::fs::remove_file(&tmp);
         restore_archive(&state, &archive_path, pw.as_deref());
@@ -2139,6 +3831,7 @@ struct RepairStats {
 async fn repair_archive(
     app: AppHandle,
     state: State<'_, AppState>,
+    task_id: Option<String>,
     out: String,
     level: Option<u32>,
 ) -> Result<RepairStats, String> {
@@ -2165,8 +3858,10 @@ async fn repair_archive(
         _ => return Err("修复后的压缩包仅支持 .7z 或 .zip".into()),
     };
     let lvl = level.unwrap_or(5).min(9);
-    let cancel = Arc::new(AtomicBool::new(false));
-    *state.cancel.lock().unwrap() = Some(cancel.clone());
+    let task = task_or_temp(&state, task_id.as_deref());
+    let ev_task = task.clone();
+    let cancel = task.cancel.clone();
+    cancel.store(false, Ordering::Relaxed);
     let app2 = app.clone();
 
     let res = tauri::async_runtime::spawn_blocking(move || -> Result<RepairStats, String> {
@@ -2244,13 +3939,13 @@ async fn repair_archive(
                 pw.as_deref(),
                 0,
                 cancel,
-                move |done, total, cur, out_bytes, force| {
-                    let _ = app3.emit(
-                        "compress-progress",
+                move |done, total, cur, cur_size, out_bytes, force| {
+                    emit_p(&app3, &ev_task.label, "compress-progress",
                         CompressPayload {
                             done,
                             total,
                             current: cur.map(|s| s.to_string()),
+                            cur_size,
                             out: out_bytes,
                             force,
                             pct: None,
@@ -2272,7 +3967,6 @@ async fn repair_archive(
     })
     .await
     .map_err(|e| format!("修复线程异常：{}", e))?;
-    *state.cancel.lock().unwrap() = None;
     res
 }
 
@@ -2380,8 +4074,16 @@ fn settings_mirror_save(app: AppHandle, json: String) -> Result<(), String> {
 
 fn parse_launch_args() -> Option<LaunchAction> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    parse_launch_args_from(args)
+}
+
+/// 解析一组启动参数（命令行启动与其它实例转发的参数共用）
+pub(crate) fn parse_launch_args_from(args: Vec<String>) -> Option<LaunchAction> {
     if args.is_empty() {
         return None;
+    }
+    if args.iter().any(|a| a == "--assoc-setup") {
+        return Some(LaunchAction { action: "assoc-setup".into(), paths: vec![] });
     }
     let mut action = "open".to_string();
     let mut paths = Vec::new();
@@ -2485,25 +4187,60 @@ fn main() {
         launch.as_ref().map(|l| l.action.as_str()),
         Some("extract-here") | Some("extract-to") | Some("extract-smart") | Some("quick7z") | Some("quickzip")
     );
-    // 多实例：第一个实例用默认 WebView2 数据目录；已有实例运行时，新实例改用独立数据目录
+    // 多实例：已有实例在运行时，先把本次启动参数转发给它（由它弹进度小窗 / 打开压缩包），自己直接退出。
+    // 只有转发失败（例如对端是没带转发功能的旧版本）才退回「独立数据目录的多开」路径。
+    // 开发/回归测试隔离：测试实例不参与单实例转发，也不占用正式实例的 IPC 端口
+    let dev_isolated = std::env::var("BZ_DEV_ISOLATED").is_ok();
+    dev_log(format!("main start pid={} dev_isolated={}", std::process::id(), dev_isolated));
+    let secondary_instance = if dev_isolated { false } else { another_instance_running() };
+    // 注意：配置里的 data_directory 只接受相对路径（相对于 local_dir/<label>），绝对路径会被 Tauri 忽略；
+    // 进度窗走 WebviewWindowBuilder::data_directory，使用解析后的绝对路径，二者指向同一目录。
+    let dev_rel: Option<String> = if dev_isolated {
+        Some(format!("BunnyZip\\devtest-{}", std::process::id()))
+    } else {
+        None
+    };
+    let dev_data_dir: Option<String> = dev_rel.as_ref().map(|rel| {
+        let base = std::env::var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
+        base.join("main").join(rel).to_string_lossy().to_string()
+    });
+    if secondary_instance && ipc::forward_to_primary(raw.clone()) {
+        return;
+    }
+    let remote_launch: ipc::Queue = Arc::new(Mutex::new(std::collections::VecDeque::new()));
+    if !secondary_instance && !dev_isolated {
+        ipc::start_server(remote_launch.clone());
+    }
+    // 多实例兜底：第一个实例用默认 WebView2 数据目录；已有实例运行时，新实例改用独立数据目录
     let mut context = tauri::generate_context!();
     let mut instance_dirs: Vec<PathBuf> = Vec::new();
-    let secondary_instance = another_instance_running();
-    if secondary_instance {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0);
-        let rel = format!("BunnyZip/instances/{}-{}", std::process::id(), stamp);
+    if secondary_instance || dev_isolated {
+        let rel = if let Some(d) = &dev_rel {
+            d.clone()
+        } else {
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0);
+            format!("BunnyZip/instances/{}-{}", std::process::id(), stamp)
+        };
         for w in context.config_mut().app.windows.iter_mut() {
             w.data_directory = Some(PathBuf::from(&rel));
         }
         // 退出时清理本实例专属的 WebView2 数据目录（相对路径由 Tauri 解析为 local_dir/<label>/<rel>）
-        if let Ok(local) = std::env::var("LOCALAPPDATA") {
-            for label in ["main", "progress"] {
-                instance_dirs.push(PathBuf::from(&local).join(label).join(&rel));
+        if !dev_isolated {
+            if let Ok(local) = std::env::var("LOCALAPPDATA") {
+                for label in ["main", "progress"] {
+                    instance_dirs.push(PathBuf::from(&local).join(label).join(&rel));
+                }
             }
         }
+    }
+    dev_log("builder start");
+    // 交给主线程（事件循环）建窗之前先装好建窗钩子
+    #[cfg(windows)]
+    {
+        frameless_creation::install();
     }
     let run_res = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -2513,39 +4250,109 @@ fn main() {
             open_arch: Arc::new(Mutex::new(None)),
             bg_open_arch: Arc::new(Mutex::new(None)),
             open_bg_cancel: Mutex::new(None),
-            cancel: Mutex::new(None),
             launch: Mutex::new(launch),
-            progress_init: Mutex::new(None),
-            progress_result: Mutex::new(None),
-            progress_from_hidden: Mutex::new(false),
+            tasks: Mutex::new(HashMap::new()),
+            task_seq: AtomicU64::new(0),
             cli_hidden_origin: Mutex::new(start_hidden),
             primary_instance: !secondary_instance,
+            glass_theme: Mutex::new("dark".into()),
+            glass_custom: Mutex::new(None),
+            remote_launch,
+            dev_data_dir,
         })
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                match window.label() {
-                    // 主窗口关闭即退出整个应用（进度小窗常驻隐藏，否则进程会残留在后台）
-                    "main" => {
-                        window.app_handle().exit(0);
+            match event {
+                tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. } => {
+                    // 尺寸变化后圆角裁剪 region 需要按新窗口矩形重算。
+                    // 注意：apply_window_glass_to 内部会 SetWindowRgn，而 SetWindowRgn 自身又会触发一次
+                    // Resized，若每次都无条件重算会形成「Resized → SetWindowRgn → Resized」死循环，
+                    // 所以这里只在窗口尺寸/最大化状态/主题真的变了时才重新套用。
+                    let label = window.label().to_string();
+                    if label == "main" || label.starts_with("progress") || dlg_is_label(&label) {
+                        let app = window.app_handle();
+                        if let Some(st) = app.try_state::<AppState>() {
+                            let dark_now = st.glass_theme.lock().unwrap().as_str() != "light";
+                            let geom = window
+                                .outer_size()
+                                .ok()
+                                .map(|s| (s.width as i32, s.height as i32, window.is_maximized().unwrap_or(false), dark_now));
+                            let changed = match geom {
+                                Some(g) => {
+                                    let mut last = glass_geom_map().lock().unwrap();
+                                    let prev = last.get(&label).copied();
+                                    if prev == Some(g) {
+                                        false
+                                    } else {
+                                        last.insert(label.clone(), g);
+                                        true
+                                    }
+                                }
+                                None => false,
+                            };
+                            if changed {
+                                if let Ok(hw) = window.hwnd() {
+                                    fix_borderless_hwnd(hw.0);
+                                }
+                                apply_window_glass_to(app, &label, dark_now);
+                            }
+                        }
                     }
-                    // 进度小窗：拦截 Alt+F4 / 系统关闭，交给前端走统一的取消 + 收尾流程
-                    "progress" => {
-                        api.prevent_close();
-                        let _ = window.emit("progress-close-request", ());
-                    }
-                    _ => {}
                 }
+                tauri::WindowEvent::CloseRequested { api, .. } => {
+                    match window.label() {
+                        // 主窗口关闭即退出整个应用（进度小窗常驻隐藏，否则进程会残留在后台）
+                        "main" => {
+                            window.app_handle().exit(0);
+                        }
+                        // 进度小窗：拦截 Alt+F4 / 系统关闭，交给前端走统一的取消 + 收尾流程
+                        l if l.starts_with("progress") => {
+                            api.prevent_close();
+                            let _ = window.emit("progress-close-request", ());
+                        }
+                        _ => {}
+                    }
+                }
+                tauri::WindowEvent::Destroyed => {
+                    let label = window.label().to_string();
+                    if label.starts_with("progress") {
+                        if let Some(st) = window.app_handle().try_state::<AppState>() {
+                            st.tasks.lock().unwrap().remove(&label);
+                        }
+                    }
+                    if dlg_is_label(&label) {
+                        let kind = dlg_states()
+                            .lock()
+                            .unwrap()
+                            .get(&label)
+                            .map(|x| x.0.clone())
+                            .unwrap_or_default();
+                        let _ = window.app_handle().emit_to(
+                            "main",
+                            "dialog-closed",
+                            serde_json::json!({ "kind": kind, "label": label }),
+                        );
+                    }
+                }
+                _ => {}
             }
         })
         .setup(move |app| {
+            dev_log("setup enter");
             sevenz::cleanup_volume_cache();
+            ipc::attach_app(app.handle().clone());
+            // WebView 窗口由配置直接创建，Tauri 不会自动套用默认图标：
+            // 主窗口与进度小窗都显式设置一遍，避免任务栏显示空白图标
+            apply_window_icon(app.handle(), "main");
+            dev_log(format!("setup main win={}", app.get_webview_window("main").is_some()));
             if let Some(m) = app.get_webview_window("main") {
+                fix_borderless_window(&m);
+                apply_window_glass_to(app.handle(), "main", true);
                 native_drop::init(&m);
             }
             if !start_hidden {
                 if let Some(m) = app.get_webview_window("main") {
-                    let _ = m.show();
-                    let _ = m.set_focus();
+                    let _ = show_clean(&m);
+                    schedule_borderless_refix(app.handle(), "main");
                 }
             }
             Ok(())
@@ -2566,6 +4373,18 @@ fn main() {
             quick_compress_target,
             cancel_extract,
             cancel_compress,
+            pause_compress,
+            set_window_theme,
+            menu_lab_broadcast,
+            menu_pop_present,
+            menu_pop_warm,
+            menu_pop_hide,
+            menu_pop_state,
+            menu_pop_event,
+            menu_lab_windows,
+            menu_lab_open_window,
+            menu_lab_focus_window,
+            window_glass_lab,
             take_launch_action,
             context_menu_status,
             set_context_menu,
@@ -2577,6 +4396,14 @@ fn main() {
             image_thumbnails,
             extract_conflicts,
             progress_open,
+            dialog_open,
+            dialog_state,
+            dialog_resize,
+            dlg_settings_emit,
+            dlg_post,
+            dlg_send,
+            dialog_close,
+            dialog_focus,
             progress_state,
             progress_finish,
             progress_show_main,

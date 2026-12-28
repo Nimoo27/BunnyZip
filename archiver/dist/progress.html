@@ -15,36 +15,56 @@
     --accent-2: #4cc2ff;
   }
   [data-theme="dark"]{
-    --panel: #202227;
-    --panel-2: #2a2d34;
     --text: #eceef2;
     --text-2: #a2a8b2;
-    --text-3: #6d737d;
+    --text-3: #7d838d;
     --border: rgba(255,255,255,.075);
     --sep: rgba(255,255,255,.16);
     --hover: rgba(255,255,255,.055);
-    --ring-track: #33363e;
+    --ring-track: rgba(255,255,255,.14);
     --scroll: rgba(255,255,255,.18);
     --scroll-hover: rgba(255,255,255,.32);
     --scroll-active: rgba(255,255,255,.46);
-    --win-border: #3e3f42;
-    --win-shadow: 0 4px 12px rgba(0,0,0,.46), 0 1px 3px rgba(0,0,0,.32);
+    --glass-bg: rgba(9, 10, 14, .06); /* 系统亚克力已带约 70% 深色底，页面只叠极淡一层 */
+    --glass-border: rgba(255,255,255,.17);
+    --glass-shadow: 0 14px 34px rgba(0,0,0,.44), inset 0 1px 0 rgba(255,255,255,.15), inset 0 0 0 1px rgba(255,255,255,.03);
+    --glass-inner-bg: rgba(255,255,255,.055);
+    --glass-inner-border: rgba(255,255,255,.075);
+    --glass-soft-bg: rgba(255,255,255,.05);
+    --glass-soft-border: rgba(255,255,255,.075);
+    --glass-hover: rgba(255,255,255,.055);
+    --glass-btn-border: rgba(255,255,255,.16);
+    --glass-btn-bg: rgba(255,255,255,.04);
+    --glass-btn-hover: rgba(255,255,255,.10);
+    --err-bg: rgba(255,107,110,.12);
+    --err-border: rgba(255,107,110,.24);
+    --err-fg: #ff8a85;
   }
   [data-theme="light"]{
-    --panel: #ffffff;
-    --panel-2: #f0f2f6;
-    --text: #16181c;
-    --text-2: #5b626c;
-    --text-3: #8b929c;
-    --border: rgba(15,23,42,.08);
-    --sep: rgba(15,23,42,.16);
-    --hover: rgba(15,23,42,.045);
-    --ring-track: #e3e7ee;
-    --scroll: rgba(15,23,42,.20);
-    --scroll-hover: rgba(15,23,42,.34);
-    --scroll-active: rgba(15,23,42,.48);
-    --win-border: #d5d9e2;
-    --win-shadow: 0 4px 12px rgba(30,41,59,.20), 0 1px 3px rgba(30,41,59,.10);
+    --text: #15171c;
+    --text-2: #4b5260;
+    --text-3: #6f7784;
+    --border: rgba(0,0,0,.08);
+    --sep: rgba(0,0,0,.14);
+    --hover: rgba(0,0,0,.05);
+    --ring-track: rgba(0,0,0,.11);
+    --scroll: rgba(15,23,42,.22);
+    --scroll-hover: rgba(15,23,42,.36);
+    --scroll-active: rgba(15,23,42,.5);
+    --glass-bg: rgba(250, 252, 255, .06);
+    --glass-border: rgba(255,255,255,.62);
+    --glass-shadow: 0 14px 34px rgba(16,22,32,.24), inset 0 1px 0 rgba(255,255,255,.90), inset 0 0 0 1px rgba(0,0,0,.045);
+    --glass-inner-bg: rgba(255,255,255,.58);
+    --glass-inner-border: rgba(0,0,0,.06);
+    --glass-soft-bg: rgba(255,255,255,.46);
+    --glass-soft-border: rgba(0,0,0,.06);
+    --glass-hover: rgba(0,0,0,.05);
+    --glass-btn-border: rgba(0,0,0,.13);
+    --glass-btn-bg: rgba(255,255,255,.52);
+    --glass-btn-hover: rgba(255,255,255,.82);
+    --err-bg: rgba(255,99,99,.10);
+    --err-border: rgba(255,99,99,.25);
+    --err-fg: #d93a36;
   }
   *{ box-sizing: border-box; }
   /* ---------- 滚动条：细圆角滑块、透明轨道，悬停加粗提亮 ---------- */
@@ -78,53 +98,36 @@
     color: var(--text);
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
     user-select: none;
     -webkit-user-select: none;
   }
   body.prog-dragging, body.prog-dragging *{ user-select: none !important; }
   svg{ display: block; }
   button{ font-family: inherit; }
-  @keyframes rise{ from{ opacity: 0; transform: translateY(10px) scale(.98); } to{ opacity: 1; transform: none; } }
+  @keyframes rise{ from{ opacity: 0; transform: translateY(8px) scale(.985); } to{ opacity: 1; transform: none; } }
 
+  /* ---------- 整窗即卡片：磨砂玻璃（真机由系统 Acrylic 透出桌面并模糊） ---------- */
   .prog-card{
     position: relative;
     width: 100%;
-    max-width: 392px;
-    max-height: calc(100vh - 28px);
-    overflow-y: auto;
-    background: var(--panel);
-    border: 1px solid var(--win-border);
-    border-radius: 14px;
-    box-shadow: var(--win-shadow);
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    /* 整窗不滚动：高度由 fitWindow 跟随内容调整；只有文件列表自己出滚动条 */
+    overflow: hidden;
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(26px) saturate(155%);
+    backdrop-filter: blur(26px) saturate(155%);
+    border: 1px solid var(--glass-border);
+    border-radius: 10px;
+    box-shadow: none;
     padding: 12px;
     animation: rise .18s ease-out;
   }
-  .prog-card::-webkit-scrollbar{ width: 6px; }
-  .prog-card::-webkit-scrollbar-thumb{ background: rgba(128,128,128,.35); border-radius: 99px; }
+  .prog-card > *{ flex-shrink: 0; }
   .prog-head{ display:flex; align-items:flex-start; gap:9px; margin-bottom:10px; }
-  .prog-ic{
-    width: 30px; height: 30px; border-radius: 9px;
-    background: linear-gradient(140deg, rgba(10,132,255,.22), rgba(76,194,255,.12));
-    border: 1px solid rgba(76,194,255,.25);
-    display: grid; place-items: center; flex-shrink: 0;
-    color: var(--accent-2);
-    transition: background .3s, border-color .3s, color .3s;
-  }
-  .prog-ic svg{ width: 16px; height: 16px; }
-  .prog-card.done .prog-ic{
-    background: linear-gradient(140deg, rgba(48,209,88,.24), rgba(110,231,160,.12));
-    border-color: rgba(48,209,88,.3);
-    color: #30d158;
-  }
-  .prog-card.fail .prog-ic{
-    background: linear-gradient(140deg, rgba(255,69,58,.24), rgba(255,107,110,.12));
-    border-color: rgba(255,107,110,.3);
-    color: #ff6b6e;
-  }
+  .prog-ic{ position:relative; width:30px; height:30px; flex-shrink:0; }
+  .prog-ic .app-ic{ width:30px; height:30px; border-radius:7px; display:block; object-fit:contain; background:transparent; }
   .prog-head-txt{ flex:1; min-width:0; }
   .prog-head-txt h2{ margin:0; font-size:14px; font-weight:700; line-height:1.3; }
   .prog-head-txt p{
@@ -133,40 +136,77 @@
   }
   .prog-winbtns{ display:flex; align-items:center; gap:4px; flex-shrink:0; margin:-4px -4px 0 0; }
   .prog-min, .prog-close{
-    width: 34px; height: 34px; border: none; background: transparent;
-    color: var(--text-2); border-radius: 9px; display: grid; place-items: center;
+    width: 30px; height: 30px; border: none; background: transparent;
+    color: var(--text-2); border-radius: 7px; display: grid; place-items: center;
     cursor: pointer; flex-shrink: 0;
     transition: background .15s ease, color .15s ease;
   }
-  .prog-min:hover, .prog-close:hover{ background: var(--hover); color: var(--text); }
+  .prog-min:hover, .prog-close:hover{ background: var(--glass-hover); color: var(--text); }
   .prog-close svg{ transition: transform .3s ease; }
   .prog-close:hover svg{ transform: rotate(180deg); }
-  /* 进度信息：独立色块，与标题、文件列表分层 */
   .prog-main-box{
-    background: var(--panel-2);
-    border: 1px solid var(--border);
-    border-radius: 10px;
+    background: var(--glass-inner-bg);
+    border: 1px solid var(--glass-inner-border);
+    border-radius: 8px;
     padding: 10px 10px 4px;
+    transition: background .25s, border-color .25s;
   }
-  .prog-pct-row{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:7px; }
+  .prog-pct-row{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:7px; min-height:36px; }
   .prog-pct{
     font-size: 26px; font-weight:700; line-height:1;
     letter-spacing: -.4px; font-variant-numeric: tabular-nums;
   }
   .prog-pct small{ font-size:13px; font-weight:600; color: var(--text-2); margin-left:2px; }
+  .prog-right{ display:flex; align-items:center; justify-content:flex-end; min-width:0; }
   .prog-speed{
     font-size: 11.5px; color: var(--text-2);
-    font-variant-numeric: tabular-nums; display:flex; align-items:center; gap:5px;
+    font-variant-numeric: tabular-nums; display:flex; align-items:center; gap:5px; white-space:nowrap;
   }
   .prog-speed b{ color: var(--text); font-weight:600; font-size:12.5px; }
   .prog-speed .dot{
     width: 5px; height: 5px; border-radius: 50%; background: var(--accent-2);
     box-shadow: 0 0 7px rgba(76,194,255,.8);
-    animation: progPulse 1.4s ease-in-out infinite;
+    animation: progPulse 1.4s ease-in-out infinite; flex-shrink:0;
   }
   .prog-card.done .prog-speed .dot{ background:#30d158; box-shadow:0 0 8px rgba(48,209,88,.8); animation:none; }
   .prog-card.fail .prog-speed .dot{ background:#ff6b6e; box-shadow:0 0 8px rgba(255,107,110,.8); animation:none; }
   @keyframes progPulse{ 0%,100%{ opacity:1; } 50%{ opacity:.3; } }
+
+  /* ---------- 固实块压缩：文案 + 旋转圆环（替换速度位置） ---------- */
+  .prog-stall{ display:none; align-items:center; gap:9px; }
+  .stall-txt{
+    font-size: 11.5px; color: var(--text-2); white-space: nowrap; letter-spacing: .1px;
+    animation: stallTxt 2.2s ease-in-out infinite;
+  }
+  @keyframes stallTxt{ 0%,100%{ opacity:1; } 50%{ opacity:.6; } }
+  .prog-ring{ position:relative; width:36px; height:36px; flex-shrink:0; }
+  .prog-ring svg{ position:absolute; inset:0; width:100%; height:100%; transform: rotate(-90deg); overflow:visible; }
+  .prog-ring circle{ fill:none; stroke-width:3.4; }
+  .prog-ring .ring-bg{ stroke: var(--ring-track); }
+  .prog-ring .ring-fg{
+    stroke: url(#ringGrad); stroke-linecap: round; stroke-dasharray: 28 100.53; stroke-dashoffset: 0;
+    transform-box: fill-box; transform-origin: center;
+    filter: drop-shadow(0 0 3px rgba(76,194,255,.45));
+  }
+  .prog-card.stalled .prog-speed{ display:none; }
+  .prog-card.stalled .prog-stall{ display:flex; }
+  .prog-card.stalled .ring-fg{ animation: ringSpin 1.05s linear infinite; }
+  @keyframes ringSpin{ to{ transform: rotate(360deg); } }
+  /* 暂停：右侧文案变「已暂停」，圆环里的旋转弧换成两条竖线的暂停图标（外圈保留） */
+  .ring-pause{
+    display:none; position:absolute; inset:0; align-items:center; justify-content:center; gap:5px;
+  }
+  .ring-pause i{
+    width:4px; height:14px; border-radius:2px;
+    background: linear-gradient(180deg, #4cc2ff, #0a84ff);
+    box-shadow: 0 0 6px rgba(76,194,255,.4);
+  }
+  .prog-card.paused .prog-speed{ display:none; }
+  .prog-card.paused .prog-stall{ display:flex; }
+  .prog-card.paused .ring-fg{ display:none; }
+  .prog-card.paused .ring-pause{ display:flex; }
+  .prog-card.paused .stall-txt{ animation:none; opacity:1; color: var(--text); }
+
   .prog-bar{
     position: relative; height: 7px; border-radius: 99px;
     background: var(--ring-track); overflow: hidden;
@@ -190,40 +230,86 @@
   .prog-card.fail .prog-fill::after{ animation:none; opacity:0; }
   .prog-card.indet .prog-fill{ width:36%; animation: progIndet 1.25s ease-in-out infinite; }
   .prog-card.indet .prog-fill::after{ display:none; }
+  @keyframes progIndet{ 0%{ transform: translateX(-110%); } 100%{ transform: translateX(320%); } }
+
+  /* 停滞态：数字呼吸 + 主条条纹流动（主条仍在缓慢微推进） */
+  .prog-card.stalled .prog-pct{ animation: progBreathe 1.8s ease-in-out infinite; }
+  .prog-card.stalled .prog-fill{
+    background:
+      repeating-linear-gradient(115deg, rgba(255,255,255,.30) 0 6px, rgba(255,255,255,0) 6px 12px),
+      linear-gradient(90deg, #0a84ff, #4cc2ff);
+    background-size: 20px 100%, 100% 100%;
+    animation: progStripe .9s linear infinite;
+  }
+  .prog-card.stalled .prog-fill::after{ animation-duration: .9s; }
+  @keyframes progBreathe{ 0%,100%{ opacity: 1; } 50%{ opacity: .45; } }
+  @keyframes progStripe{ from{ background-position: 0 0, 0 0; } to{ background-position: 20px 0, 0 0; } }
+
   .prog-meta{
     display:flex; justify-content:space-between; margin-top:6px;
     font-size:11px; color: var(--text-3); font-variant-numeric: tabular-nums;
     gap: 10px; white-space: nowrap;
   }
   .prog-meta span{ overflow:hidden; text-overflow:ellipsis; }
-  .prog-chart-wrap{
-    margin-top: 6px; height: 40px; border-radius: 0 0 7px 7px;
-    background: transparent; overflow: hidden;
-  }
+  .prog-chart-wrap{ margin-top:6px; height:34px; border-radius: 0 0 5px 5px; overflow:hidden; }
   .prog-card.fail .prog-chart-wrap{ display:none; }
   #progChart{ width:100%; height:100%; display:block; }
+
+  /* ---------- 文件详情：默认收起的收纳块 ---------- */
   .prog-files{
-    margin-top: 8px; display: flex; flex-direction: column; gap: 2px;
-    max-height: 140px; overflow-y: auto; overflow-x: hidden;
-    overscroll-behavior: contain;
-    background: var(--panel-2); border: 1px solid var(--border);
-    border-radius: 10px; padding: 4px;
+    margin-top: 12px;
+    display: flex; flex-direction: column;
+    flex: 0 1 auto; min-height: 0;
+    background: var(--glass-soft-bg); border: 1px solid var(--glass-soft-border);
+    border-radius: 8px; padding: 0; overflow: hidden;
+  }
+  .files-toggle{
+    width: 100%; display:flex; align-items:center; gap:8px;
+    min-height: 36px; padding: 9px 11px; background: transparent; border: none; color: var(--text-2);
+    font-family: inherit; font-size: 12px; line-height: 1.35; cursor: pointer; text-align: left;
+    transition: background .15s, color .15s;
+  }
+  .files-toggle:hover{ background: var(--glass-hover); color: var(--text); }
+  .files-toggle .chev{
+    width: 13px; height: 13px; flex-shrink: 0; color: var(--text-3); margin-left: -2px;
+    transition: transform .2s ease, color .15s;
+  }
+  .prog-files.open .files-toggle .chev{ transform: rotate(90deg); color: var(--accent-2); }
+  .files-toggle .ft-label{ font-weight: 600; letter-spacing: .1px; }
+  .files-toggle .ft-count{
+    font-size: 10.5px; color: var(--text-3); font-variant-numeric: tabular-nums;
+    padding-left: 8px; margin-left: 1px; border-left: 1px solid var(--glass-soft-border);
+    white-space: nowrap;
+  }
+  .files-toggle .ft-cur{
+    flex: 1; min-width: 0; text-align: right; font-size: 11px; color: var(--text-3);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 6px;
+  }
+  .files-body{
+    display: grid; grid-template-rows: 0fr;
+    flex: 0 1 auto; min-height: 0;
+    transition: grid-template-rows .22s ease;
+  }
+  .prog-files.open .files-body{ grid-template-rows: 1fr; }
+  .files-inner{ overflow: hidden; min-height: 0; display: flex; flex-direction: column; }
+  .files-list{
+    display: flex; flex-direction: column; gap: 3px;
+    flex: 0 1 auto; min-height: 0;
+    padding: 5px 5px 6px; border-top: 1px solid var(--border);
+    max-height: 168px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
     cursor: default;
   }
-  .prog-files:empty{ display:none; }
+  .files-list:empty{ display: none; }
   .frow{
     flex-shrink: 0;
     display:flex; align-items:flex-start; gap:7px;
-    padding: 5px 7px 6px; border-radius: 7px;
+    padding: 6px 8px 7px; border-radius: 6px;
     font-size: 11.5px; color: var(--text-2);
     transition: background .2s, color .2s;
   }
   .frow.active{ background: rgba(10,132,255,.11); color: var(--text); }
   .frow.done{ color: var(--text-3); }
-  .frow .fstat{
-    width: 13px; height: 13px; margin-top: 1px;
-    display:grid; place-items:center; flex-shrink:0; color: var(--text-3);
-  }
+  .frow .fstat{ width:13px; height:13px; margin-top:1px; display:grid; place-items:center; flex-shrink:0; color:var(--text-3); }
   .frow.done .fstat{ color:#30d158; }
   .frow.active .fstat{ color: var(--accent-2); }
   .frow .fstat .spin{ animation: progRot 1.1s linear infinite; }
@@ -232,7 +318,7 @@
   .frow .fline{ display:flex; align-items:baseline; gap:7px; line-height:1.3; }
   .frow .fname{ flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .frow .fsize{ font-size:10.5px; color:var(--text-3); font-variant-numeric:tabular-nums; flex-shrink:0; }
-  .frow .fpct{ width:32px; text-align:right; font-size:10.5px; color:var(--text-3); font-variant-numeric:tabular-nums; flex-shrink:0; }
+  .frow .fpct{ width:34px; text-align:right; font-size:10.5px; color:var(--text-3); font-variant-numeric:tabular-nums; flex-shrink:0; }
   .frow.active .fpct{ color: var(--accent-2); font-weight:600; }
   .frow.done .fpct{ color: var(--text-3); }
   .frow .fbar{ height:3px; margin-top:4px; border-radius:99px; background:var(--ring-track); overflow:hidden; position:relative; }
@@ -243,7 +329,7 @@
   }
   .frow.done .fbar i{ background: linear-gradient(90deg, #30d158, #6ee7a0); }
   .frow.active.unknown .fbar i{
-    width: 36%; transform: none;
+    width: 36%; transform: none !important;
     animation: progIndet 1.15s ease-in-out infinite;
   }
   .frow.active.unknown .fpct{ visibility:hidden; }
@@ -252,63 +338,45 @@
   .frow.fail .fbar{ display:none; }
   .frow.fail .fpct{ visibility:hidden; }
   .frow.fail .fstat .spin{ animation:none; }
-  @keyframes progIndet{
-    0%{ transform: translateX(-110%); }
-    100%{ transform: translateX(320%); }
-  }
+
   .prog-error{
     display: none;
     margin-top: 8px; padding: 8px 10px; border-radius: 8px;
-    background: rgba(255,107,110,.1); border: 1px solid rgba(255,107,110,.22);
-    color: #ff8a85; font-size: 11.5px; line-height: 1.55;
+    background: var(--err-bg); border: 1px solid var(--err-border);
+    color: var(--err-fg); font-size: 11.5px; line-height: 1.55;
     white-space: pre-wrap; word-break: break-word;
     max-height: 110px; overflow-y: auto; user-select: text; cursor: default;
   }
   .prog-card.fail .prog-error.show{ display: block; }
+
+  /* ---------- 底部操作区：左「取消」 右「暂停 / 继续」，完成后右侧变「打开文件夹」 ---------- */
   .prog-actions{ display:flex; align-items:center; gap:7px; margin-top:12px; }
   .btn{
     display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-    height: 30px; padding: 0 13px; border-radius: 8px;
-    border: 1px solid var(--border); background: transparent; color: var(--text);
+    height: 30px; padding: 0 13px; border-radius: 6px;
+    border: 1px solid var(--glass-btn-border); background: var(--glass-btn-bg); color: var(--text);
     font-size: 12.5px; cursor: pointer;
     transition: background .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease;
   }
-  .btn:hover{ background: var(--hover); border-color: var(--sep); }
-  /* 浅色主题：次要按钮加清晰描边 + 白底 + 微阴影，避免在白面板上“隐身” */
-  [data-theme="light"] .btn:not(.primary){
-    border-color: rgba(15,23,42,.24);
-    background: #fff;
-    box-shadow: 0 1px 2px rgba(15,23,42,.07);
-  }
-  [data-theme="light"] .btn:not(.primary):hover{
-    background: #edf0f5;
-    border-color: rgba(15,23,42,.36);
-  }
-  .btn.primary{
-    border: none; background: var(--accent); color: #fff; font-weight: 600;
-    box-shadow: 0 3px 10px rgba(10,132,255,.32);
-  }
-  .btn.primary:hover{ background: #2a92ff; box-shadow: 0 6px 16px rgba(10,132,255,.48); border-color: transparent; }
+  .btn:hover{ background: var(--glass-btn-hover); }
+  .btn:disabled{ opacity: .55; cursor: default; }
   .prog-actions .btn svg{ transition: transform .16s ease; }
-  .prog-actions .btn:hover svg{ transform: scale(1.15); }
-  .prog-actions .prog-ghost{ color: var(--text); }
-  .prog-actions .prog-ghost:hover{ color: var(--text); background: var(--hover); border-color: var(--sep); }
-  .prog-actions .prog-main{ margin-left: auto; display: none; }
-  .prog-actions .prog-main:not(.hidden){ display: flex; align-items: center; }
-  .prog-actions .prog-main.ok{ background: #30d158; box-shadow: 0 6px 16px rgba(48,209,88,.32); }
-  .prog-actions .prog-main.ok:hover{ background: #46db6c; }
-  .prog-actions .hidden{ display: none !important; }
+  .prog-actions .btn:hover svg{ transform: scale(1.12); }
+  .prog-actions .btn-pause{ margin-left:auto; }
+  .prog-card.done .prog-actions .btn-pause,
+  .prog-card.fail .prog-actions .btn-pause{ display:none; }
+  .prog-card.paused *{ animation-play-state: paused !important; }
+  .prog-actions .prog-main{ margin-left:auto; display:none; }
+  .prog-actions .prog-main.show{ display:inline-flex; }
+  .prog-actions .prog-main.ok{ background:#30d158; border:none; color:#fff; font-weight:600; box-shadow: 0 4px 12px rgba(48,209,88,.28); }
+  .prog-actions .prog-main.ok:hover{ background:#46db6c; }
+  .hidden{ display:none !important; }
 </style>
 </head>
 <body>
   <div class="prog-card" id="progCard">
     <div class="prog-head">
-      <div class="prog-ic">
-        <svg id="progIcBox" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7Z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/></svg>
-        <svg id="progIcDown" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M12 3v11m0 0 4.5-4.5M12 14 7.5 9.5M4 19.5h16"/></svg>
-        <svg id="progIcDone" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="m4.5 12.5 5 5L19.5 7"/></svg>
-        <svg id="progIcFail" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" style="display:none"><path d="m6 6 12 12M18 6 6 18"/></svg>
-      </div>
+      <div class="prog-ic"><img class="app-ic" src="icon.png" alt=""></div>
       <div class="prog-head-txt" id="progDrag">
         <h2 id="progTitle">正在解压</h2>
         <p id="progSub"></p>
@@ -325,7 +393,20 @@
     <div class="prog-main-box">
       <div class="prog-pct-row">
         <div class="prog-pct"><span id="progPct">0</span><small>%</small></div>
-        <div class="prog-speed"><span class="dot"></span><span><b id="progSpeed">0.0</b> MB/s</span></div>
+        <div class="prog-right">
+          <div class="prog-speed"><span class="dot"></span><span><b id="progSpeed">0.0</b> MB/s</span></div>
+          <div class="prog-stall">
+            <span class="stall-txt" id="progStallTxt">正在压缩 7z 固实块…</span>
+            <div class="prog-ring">
+              <svg viewBox="0 0 40 40">
+                <defs><linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#0a84ff"/><stop offset="100%" stop-color="#4cc2ff"/></linearGradient></defs>
+                <circle class="ring-bg" cx="20" cy="20" r="16"/>
+                <circle class="ring-fg" cx="20" cy="20" r="16"/>
+              </svg>
+              <span class="ring-pause" aria-hidden="true"><i></i><i></i></span>
+            </div>
+          </div>
+        </div>
       </div>
       <div class="prog-bar"><div class="prog-fill" id="progFill"></div></div>
       <div class="prog-meta">
@@ -334,12 +415,20 @@
       </div>
       <div class="prog-chart-wrap"><canvas id="progChart"></canvas></div>
     </div>
-    <div class="prog-files" id="progFiles"></div>
+    <div class="prog-files" id="progFilesBox">
+      <button class="files-toggle" id="progFilesToggle" type="button" aria-expanded="false">
+        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+        <span class="ft-label">文件详情</span>
+        <span class="ft-count" id="progFilesCount">0 个文件</span>
+        <span class="ft-cur" id="progFilesCur"></span>
+      </button>
+      <div class="files-body"><div class="files-inner"><div class="files-list" id="progFiles"></div></div></div>
+    </div>
     <div class="prog-error" id="progError"></div>
     <div class="prog-actions">
-      <button class="btn prog-ghost" id="progCancel"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg><span id="progCancelLabel">取消</span></button>
-      <button class="btn" id="progBg">关闭</button>
-      <button class="btn primary prog-main" id="progMain">打开文件夹</button>
+      <button class="btn" id="progCancel"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg><span id="progCancelLabel">取消</span></button>
+      <button class="btn btn-pause" id="progPause" aria-label="暂停"><span id="progPauseIcon"></span><span id="progPauseLabel">暂停</span></button>
+      <button class="btn prog-main" id="progMain">打开文件夹</button>
     </div>
   </div>
 <script>
@@ -357,10 +446,6 @@
 
   const el = {
     card: document.getElementById('progCard'),
-    icBox: document.getElementById('progIcBox'),
-    icDown: document.getElementById('progIcDown'),
-    icDone: document.getElementById('progIcDone'),
-    icFail: document.getElementById('progIcFail'),
     title: document.getElementById('progTitle'),
     sub: document.getElementById('progSub'),
     pct: document.getElementById('progPct'),
@@ -369,11 +454,18 @@
     bytes: document.getElementById('progBytes'),
     eta: document.getElementById('progEta'),
     chart: document.getElementById('progChart'),
+    filesBox: document.getElementById('progFilesBox'),
+    filesToggle: document.getElementById('progFilesToggle'),
+    filesCount: document.getElementById('progFilesCount'),
+    filesCur: document.getElementById('progFilesCur'),
     files: document.getElementById('progFiles'),
     error: document.getElementById('progError'),
     cancel: document.getElementById('progCancel'),
     cancelLabel: document.getElementById('progCancelLabel'),
-    bg: document.getElementById('progBg'),
+    pause: document.getElementById('progPause'),
+    pauseIcon: document.getElementById('progPauseIcon'),
+    pauseLabel: document.getElementById('progPauseLabel'),
+    stallTxt: document.getElementById('progStallTxt'),
     main: document.getElementById('progMain'),
     close: document.getElementById('progClose'),
     min: document.getElementById('progMin'),
@@ -381,22 +473,35 @@
   const STAT_ACTIVE = '<svg class="spin" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3a9 9 0 1 1-6.4 2.6"/></svg>';
   const STAT_DONE = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
   const STAT_FAIL = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+  const PAUSE_SVG = '<svg class="pico" width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4.5" height="16" rx="1"/><rect x="13.5" y="4" width="4.5" height="16" rx="1"/></svg>';
+  const PLAY_SVG = '<svg class="pico" width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>';
+  const STALL_TEXT = '正在压缩 7z 固实块…';
   const WINDOW = 2.4;
   const MAX_ROWS = 200;
   const TITLES = { extract: '正在解压', compress: '正在压缩', update: '正在更新压缩包', test: '正在测试', open: '正在打开', encrypt: '正在加密' };
   const CHANNELS = { extract: 'extract', test: 'extract', open: 'extract', compress: 'compress', update: 'compress', encrypt: 'compress' };
   const SCALES = [8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384];
+  // 方案 A 微调参数（固实块压缩期间没有真实进度回调时）
+  const CREEP_MAX = 3.0;        // 固实块期间最多再多推进 3 个百分点
+  const CREEP_TAU = 6.0;        // 推进速度随时间放缓（秒）
+  const CREEP_CAP_PCT = 96.5;   // 微推进封顶，永不逼近 100%
+  const GLIDE_TAU = 0.28;       // 真实进度到达后的平滑追赶时间常数（秒）
+  const STALL_IDLE_MS = 1600;   // 超过这么久没有新进度事件即视为进入「固实块压缩」
 
   const st = {
-    kind: '', channel: '', active: false, done: false, canCancel: false, cancelling: false, closing: false,
+    kind: '', channel: '', active: false, done: false, fail: false, canCancel: false, canPause: false,
+    cancelling: false, closing: false,
     baseSub: '', dest: '',
-    targetPct: 0, shownPct: 0, doneBytes: 0, totalBytes: 0, outBytes: 0,
-    rate: 0, lastDone: -1, lastEventT: 0, evCount: 0,
+    targetPct: 0, dispPct: 0, doneBytes: 0, totalBytes: 0, outBytes: 0,
+    rate: 0, lastDone: -1, lastEventT: 0, lastGrowAt: 0, evCount: 0,
     elapsed: 0, finishedElapsed: 0, lastTs: 0, raf: 0, uiAcc: 0,
-    lastPctText: -1, lastSpeedText: '', lastBytesText: '', lastEtaText: '',
+    startedAt: 0, lastPaintAt: 0, lastRafAt: 0,
+    stalled: false, stallStartElapsed: 0,
+    paused: false, pauseAt: 0, pausedTotal: 0, animT: 0,
+    curSize: 0, curStartAt: 0, curBaseDone: 0,
+    lastPctText: -1, lastSpeedText: '', lastBytesText: '', lastEtaText: '', lastSubText: '',
     samples: [], rows: [], curFile: '', indet: false, autoTimer: 0, encPhase: 0,
     chartW: 0, chartH: 0, chartDpr: 1, chartMax: 8,
-    theme: { grid: 'rgba(255,255,255,.06)', dark: true, text3: '#6d737d' },
   };
 
   function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
@@ -404,12 +509,27 @@
     sec = Math.max(0, Math.round(sec));
     return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
   }
-  function refreshTheme(){
-    const css = getComputedStyle(document.documentElement);
-    const dark = document.documentElement.dataset.theme !== 'light';
-    st.theme.dark = dark;
-    st.theme.grid = dark ? 'rgba(255,255,255,.06)' : 'rgba(0,0,0,.07)';
-    st.theme.text3 = css.getPropertyValue('--text-3').trim() || (dark ? '#6d737d' : '#8b929c');
+  function setText(node, val){
+    if (node.__last !== val){ node.__last = val; node.textContent = val; }
+  }
+  function baseName(p){
+    const s = String(p || '');
+    const i = Math.max(s.lastIndexOf('\\'), s.lastIndexOf('/'));
+    return i >= 0 ? s.slice(i + 1) : s;
+  }
+  function syncGlassTheme(){
+    if (!invoke) return;
+    try {
+      invoke('set_window_theme', { theme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark' }).catch(() => {});
+    } catch (e) {}
+  }
+
+  /* ---------- 波形 ---------- */
+  function chartPalette(){
+    const light = document.documentElement.dataset.theme === 'light';
+    return light
+      ? { grid: 'rgba(0,0,0,', gridA: 0.075, label: 'rgba(95,103,116,', line: '#0a84ff', rgb: '10,132,255' }
+      : { grid: 'rgba(255,255,255,', gridA: 0.06, label: 'rgba(125,131,141,', line: '#4cc2ff', rgb: '76,194,255' };
   }
   function measureChart(){
     st.chartW = el.chart.clientWidth;
@@ -420,44 +540,76 @@
     if (el.chart.width !== w || el.chart.height !== h){ el.chart.width = w; el.chart.height = h; }
     return true;
   }
+  // stalledA=true：固实块压缩中，不画假曲线，画流动虚线 + 扫掠光带 + 呼吸光点
   function drawChart(){
+    if (st.done && st.fail) return;
     if (!st.chartW || !st.chartH){ if (!measureChart()) return; }
     const w = st.chartW, h = st.chartH;
     const c = el.chart.getContext('2d');
     if (!c) return;
+    const P = chartPalette();
     c.setTransform(st.chartDpr, 0, 0, st.chartDpr, 0, 0);
     c.clearRect(0, 0, w, h);
     const max = st.chartMax;
-    const padL = 36, padR = 8, padT = 8, padB = 8;
+    const padL = 30, padR = 6, padT = 6, padB = 6;
     const innerW = w - padL - padR;
     const innerH = h - padT - padB;
     const yOf = v => padT + (1 - clamp(v, 0, max) / max) * innerH;
+    const baseY = padT + innerH;
+    const stalledA = st.stalled && !st.done;
+    const dim = stalledA ? 0.55 : 1;
+    const tDraw = st.animT;
     c.font = '9px "Segoe UI", "Microsoft YaHei UI", sans-serif';
-    c.textAlign = 'right';
-    c.textBaseline = 'middle';
+    c.textAlign = 'right'; c.textBaseline = 'middle';
     [0, max / 2, max].forEach(v => {
       const y = Math.round(yOf(v)) + 0.5;
-      c.strokeStyle = st.theme.grid;
+      c.strokeStyle = P.grid + (P.gridA * dim).toFixed(3) + ')';
       c.lineWidth = 1;
-      c.beginPath();
-      c.moveTo(padL, y);
-      c.lineTo(w - padR, y);
-      c.stroke();
-      c.fillStyle = st.theme.text3;
-      c.fillText(v >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10), padL - 6, y);
+      c.beginPath(); c.moveTo(padL, y); c.lineTo(w - padR, y); c.stroke();
+      c.fillStyle = P.label + dim + ')';
+      c.fillText(v >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10), padL - 5, y);
     });
-    c.textAlign = 'right';
-    c.textBaseline = 'top';
-    c.fillStyle = st.theme.text3;
+    c.textAlign = 'right'; c.textBaseline = 'top';
+    c.fillStyle = P.label + dim + ')';
     c.fillText('MB/s', w - padR, 1);
+    if (stalledA){
+      // 流动虚线基线（向左流动）
+      c.save();
+      c.strokeStyle = 'rgba(' + P.rgb + ',.38)';
+      c.lineWidth = 1.4;
+      c.setLineDash([4, 6]);
+      c.lineDashOffset = (tDraw * 26) % 10;
+      c.beginPath(); c.moveTo(padL, baseY - 0.5); c.lineTo(w - padR, baseY - 0.5); c.stroke();
+      c.restore();
+      // 扫掠光带（约 2.2s 扫一次，左→右）
+      const period = 2.2;
+      const phase = (tDraw % period) / period;
+      const cx = padL + phase * innerW;
+      const half = 30;
+      const b1 = Math.max(padL, cx - half), b2 = Math.min(w - padR, cx + half);
+      if (b2 > b1 + 1){
+        const gr = c.createLinearGradient(b1, 0, b2, 0);
+        gr.addColorStop(0, 'rgba(' + P.rgb + ',0)');
+        gr.addColorStop(clamp((cx - b1) / (b2 - b1), 0.02, 0.98), 'rgba(' + P.rgb + ',.20)');
+        gr.addColorStop(1, 'rgba(' + P.rgb + ',0)');
+        c.fillStyle = gr;
+        c.fillRect(b1, padT, b2 - b1, innerH);
+      }
+      // 呼吸小光点（表示「在等新数据，不是卡死」）
+      const pulse = 0.5 + 0.5 * Math.sin(tDraw * 4.2);
+      c.beginPath();
+      c.arc(padL + innerW * 0.5, baseY, 2.2, 0, Math.PI * 2);
+      c.fillStyle = 'rgba(' + P.rgb + ',' + (0.22 + 0.4 * pulse).toFixed(3) + ')';
+      c.fill();
+      return;
+    }
     if (st.samples.length < 2) return;
     const tStart = Math.max(0, st.elapsed - WINDOW);
     const xOf = t => padL + clamp((t - tStart) / WINDOW, 0, 1) * innerW;
     const pts = st.samples.map(s => ({ x: xOf(s.t), y: yOf(s.v) }));
-    const baseY = padT + innerH;
     const grad = c.createLinearGradient(0, padT, 0, baseY);
-    grad.addColorStop(0, st.theme.dark ? 'rgba(76,194,255,.30)' : 'rgba(10,132,255,.20)');
-    grad.addColorStop(1, 'rgba(76,194,255,0)');
+    grad.addColorStop(0, 'rgba(' + P.rgb + ',.30)');
+    grad.addColorStop(1, 'rgba(' + P.rgb + ',0)');
     c.beginPath();
     c.moveTo(pts[0].x, baseY);
     pts.forEach(p => c.lineTo(p.x, p.y));
@@ -467,29 +619,27 @@
     c.fill();
     c.beginPath();
     pts.forEach((p, i) => i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y));
-    c.strokeStyle = '#4cc2ff';
+    c.strokeStyle = P.line;
     c.lineWidth = 2;
-    c.lineJoin = 'round';
-    c.lineCap = 'round';
+    c.lineJoin = 'round'; c.lineCap = 'round';
     c.stroke();
     const last = pts[pts.length - 1];
-    c.beginPath();
-    c.arc(last.x, last.y, 6, 0, Math.PI * 2);
-    c.fillStyle = 'rgba(76,194,255,.22)';
-    c.fill();
-    c.beginPath();
-    c.arc(last.x, last.y, 3, 0, Math.PI * 2);
-    c.fillStyle = '#4cc2ff';
-    c.fill();
+    c.beginPath(); c.arc(last.x, last.y, 6, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(' + P.rgb + ',.22)'; c.fill();
+    c.beginPath(); c.arc(last.x, last.y, 3, 0, Math.PI * 2);
+    c.fillStyle = P.line; c.fill();
   }
-  function syncIcons(mode){
-    el.icBox.style.display = mode === 'box' ? '' : 'none';
-    el.icDown.style.display = mode === 'down' ? '' : 'none';
-    el.icDone.style.display = mode === 'done' ? '' : 'none';
-    el.icFail.style.display = mode === 'fail' ? '' : 'none';
+
+  /* ---------- 文件行 ---------- */
+  function refreshFilesHeader(){
+    setText(el.filesCount, st.rows.length + ' 个文件');
   }
-  function pushFile(name){
-    if (!name || name === st.curFile) return;
+  function pushFile(name, size, baseDone, now){
+    if (!name) return;
+    if (name === st.curFile){
+      if (size > 0) st.curSize = size;
+      return;
+    }
     const prev = st.rows[st.rows.length - 1];
     if (prev && prev.state === 'active'){
       prev.state = 'done';
@@ -499,6 +649,9 @@
       prev.bar.style.transform = 'scaleX(1)';
     }
     st.curFile = name;
+    st.curSize = size > 0 ? size : 0;
+    st.curStartAt = now || performance.now();
+    st.curBaseDone = baseDone >= 0 ? baseDone : st.doneBytes;
     const stickBottom = el.files.scrollHeight - el.files.scrollTop - el.files.clientHeight < 44;
     const known = st.totalBytes > 0 && !st.indet;
     const row = document.createElement('div');
@@ -510,6 +663,7 @@
         '<div class="fbar"><i></i></div>' +
       '</div>';
     row.querySelector('.fname').textContent = name;
+    if (size > 0) row.querySelector('.fsize').textContent = fmtBytes(size);
     const o = { el: row, stat: row.querySelector('.fstat'), pct: row.querySelector('.fpct'), bar: row.querySelector('.fbar i'), state: 'active', startPct: known ? st.targetPct : 0 };
     st.rows.push(o);
     el.files.appendChild(row);
@@ -517,10 +671,11 @@
       const old = st.rows.shift();
       if (old.el.parentNode) old.el.parentNode.removeChild(old.el);
     }
-    // 文件不少时列表可滚动，并自动跟随最新处理的文件
+    refreshFilesHeader();
+    setText(el.filesCur, baseName(name));
     if (stickBottom) requestAnimationFrame(() => { el.files.scrollTop = el.files.scrollHeight; });
+    scheduleFit();
   }
-  // 当前文件行：总进度已知时用真实百分比驱动进度条（不再一直循环不确定动画），未知时才保留循环动画
   function syncActiveRow(){
     const r = st.rows[st.rows.length - 1];
     if (!r || r.state !== 'active') return;
@@ -539,18 +694,22 @@
       r.bar.style.transform = 'scaleX(0)';
     }
     const span = Math.max(100 - r.startPct, 0.0001);
-    const rel = clamp((st.shownPct - r.startPct) / span * 100, 0, 100);
+    const rel = clamp((st.dispPct - r.startPct) / span * 100, 0, 100);
     r.bar.style.transform = 'scaleX(' + (rel / 100).toFixed(4) + ')';
     const txt = Math.floor(rel) + '%';
     if (r.pct.textContent !== txt) r.pct.textContent = txt;
   }
+
+  /* ---------- 文案 ---------- */
   function updateTexts(){
     if (!st.done){
-      const ip = Math.floor(st.shownPct);
+      const ip = Math.min(99, Math.floor(st.dispPct + 1e-6));
       if (ip !== st.lastPctText){ st.lastPctText = ip; el.pct.textContent = String(ip); }
     }
     const sp = Math.max(0, st.rate).toFixed(1);
     if (sp !== st.lastSpeedText){ st.lastSpeedText = sp; el.speed.textContent = sp; }
+    const catchingUp = st.channel === 'compress' && !st.done && st.dispPct < st.targetPct - 0.15;
+    const showEst = !st.done && st.totalBytes > 0 && (st.stalled || catchingUp);
     let bt;
     if (st.done){
       if (st.totalBytes > 0){
@@ -561,45 +720,80 @@
     } else if (st.kind === 'encrypt'){
       bt = st.encPhase >= 2 ? '步骤 2/2 · 重新压缩并加密' : '步骤 1/2 · 读取原文件';
     } else if (st.totalBytes > 0){
-      bt = fmtBytes(Math.min(st.doneBytes, st.totalBytes)) + ' / ' + fmtBytes(st.totalBytes);
-      if (st.channel === 'compress' && st.outBytes > 0) bt += ' · 压缩后 ' + fmtBytes(st.outBytes);
+      if (showEst){
+        bt = '≈ ' + fmtBytes(st.dispPct / 100 * st.totalBytes) + ' / ' + fmtBytes(st.totalBytes);
+      } else {
+        bt = fmtBytes(Math.min(st.doneBytes, st.totalBytes)) + ' / ' + fmtBytes(st.totalBytes);
+        // 压缩后大小太小（固实块压缩中只有 32 B 左右的文件头）时先不显示，避免误导
+        if (st.channel === 'compress' && st.outBytes >= 4096) bt += ' · 压缩后 ' + fmtBytes(st.outBytes);
+      }
     } else {
       bt = fmtBytes(st.doneBytes);
     }
     if (bt !== st.lastBytesText){ st.lastBytesText = bt; el.bytes.textContent = bt; }
     let et;
-    if (st.done && st.fail) et = st.finishedElapsed > 0 ? '用时 ' + fmtClock(st.finishedElapsed) : '';
-    else if (st.done) et = '用时 ' + fmtClock(st.finishedElapsed);
+    if (st.done) et = '用时 ' + fmtClock(st.finishedElapsed);
     else if (st.kind === 'encrypt') et = '剩余 --:--';
-    else if (st.totalBytes > st.doneBytes && st.rate > 0.05) et = '剩余 ' + fmtClock((st.totalBytes - st.doneBytes) / 1048576 / st.rate);
-    else et = '剩余 --:--';
+    else if (st.stalled) et = '已用 ' + fmtClock(st.elapsed);
+    else if (st.totalBytes > st.dispPct / 100 * st.totalBytes + 1 && st.rate > 0.05) et = '剩余 ' + fmtClock((st.totalBytes - st.dispPct / 100 * st.totalBytes) / 1048576 / st.rate);
+    else et = '已用 ' + fmtClock(st.elapsed);
     if (et !== st.lastEtaText){ st.lastEtaText = et; el.eta.textContent = et; }
     let sub = st.baseSub;
     if (st.curFile && st.active && st.kind !== 'test' && st.kind !== 'open') sub += (sub ? '  ·  当前 ' : '当前 ') + st.curFile;
-    if (el.sub.textContent !== sub) el.sub.textContent = sub;
+    if (sub !== st.lastSubText){ st.lastSubText = sub; el.sub.textContent = sub; }
   }
-  function frame(ts){
+
+  /* ---------- 每帧推进 ---------- */
+  function paint(now){
     if (!st.active) return;
-    if (!st.lastTs) st.lastTs = ts;
-    const dt = Math.min(Math.max((ts - st.lastTs) / 1000, 0), 0.05);
-    st.lastTs = ts;
-    st.elapsed += dt;
-    const diff = st.targetPct - st.shownPct;
-    if (Math.abs(diff) > 0.004){
-      const k = diff > 6 ? 13 : 8;
-      st.shownPct += diff * (1 - Math.exp(-dt * k));
-    } else {
-      st.shownPct = st.targetPct;
+    const rawDt = Math.min(Math.max((now - (st.lastPaintAt || now)) / 1000, 0), 0.35);
+    st.lastPaintAt = now;
+    if (st.paused){
+      // 暂停：时间、波形、数字、动画全部冻结（CSS 动画由 .paused 类暂停）
+      drawChart();
+      return;
     }
+    const dt = rawDt;
+    st.elapsed = Math.max(0, (now - st.startedAt - st.pausedTotal) / 1000);
+    st.animT += dt;
+
+    // 固实块压缩：总进度有一阵子没有新事件（7z 不发中间回调）→ 进入停滞态
+    const idle = st.lastEventT ? (now - st.lastGrowAt) : 0;
+    const stalled = st.channel === 'compress' && !st.done && !st.indet && st.totalBytes > 0 &&
+      st.doneBytes > 0 && st.lastEventT > 0 && idle > STALL_IDLE_MS;
+    if (stalled && !st.stalled) st.stallStartElapsed = st.elapsed;
+    if (stalled !== st.stalled){
+      st.stalled = stalled;
+      el.card.classList.toggle('stalled', stalled);
+      updateTexts();
+    }
+
+    // 目标百分比：停滞时在真实进度上加有上限的微推进（方案 A），其余时间用真实进度
+    let target = st.targetPct;
+    if (stalled){
+      const since = Math.max(0, st.elapsed - st.stallStartElapsed);
+      target = Math.min(CREEP_CAP_PCT, st.targetPct + CREEP_MAX * (1 - Math.exp(-since / CREEP_TAU)));
+    }
+    if (target < st.dispPct) target = st.dispPct; // 只进不退
+    const tau = st.channel === 'compress' ? GLIDE_TAU : 0.125;
+    st.dispPct += (target - st.dispPct) * (1 - Math.exp(-dt / tau));
+    if (Math.abs(target - st.dispPct) < 0.002) st.dispPct = target;
+    st.dispPct = clamp(st.dispPct, 0, 100);
+
     if (st.indet){
       el.fill.style.transform = '';
     } else {
-      el.fill.style.transform = 'scaleX(' + (st.shownPct / 100).toFixed(4) + ')';
+      el.fill.style.transform = 'scaleX(' + (st.dispPct / 100).toFixed(4) + ')';
     }
     syncActiveRow();
-    const idle = performance.now() - st.lastEventT;
-    if (st.lastEventT && idle > 420) st.rate += (0 - st.rate) * (1 - Math.exp(-dt * 3.5));
+
+    // 速率衰减（停滞期间速度被圆环/文案替换，不显示；恢复后由真实事件重新刷新）
+    if (st.lastEventT && idle > 420){
+      const targetRate = st.channel === 'compress' && !st.stalled ? st.rate : 0;
+      if (targetRate < st.rate) st.rate += (targetRate - st.rate) * (1 - Math.exp(-dt * 3.5));
+    }
     if (st.rate < 0.01) st.rate = 0;
+
     st.samples.push({ t: st.elapsed, v: st.rate });
     const cutoff = st.elapsed - WINDOW - 0.3;
     while (st.samples.length && st.samples[0].t < cutoff) st.samples.shift();
@@ -612,36 +806,90 @@
     drawChart();
     st.uiAcc += dt;
     if (st.uiAcc >= 0.1){ st.uiAcc = 0; updateTexts(); }
-    st.raf = requestAnimationFrame(frame);
+  }
+  function onFrame(){
+    if (!st.active){ st.raf = 0; return; }
+    st.lastRafAt = performance.now();
+    paint(st.lastRafAt);
+    st.raf = requestAnimationFrame(onFrame);
   }
   function loopStart(){
     if (st.raf) cancelAnimationFrame(st.raf);
-    st.lastTs = 0;
-    st.raf = requestAnimationFrame(frame);
+    st.lastPaintAt = 0;
+    st.lastRafAt = performance.now();
+    st.raf = requestAnimationFrame(onFrame);
   }
+  // 窗口被遮挡/最小化时 WebView2 可能节流 requestAnimationFrame，用定时器兜底推进
+  setInterval(() => {
+    if (!st.active) return;
+    const now = performance.now();
+    if (now - st.lastRafAt > 300) paint(now);
+  }, 120);
   function clearTimer(){ clearTimeout(st.autoTimer); st.autoTimer = 0; }
 
+  /* ---------- 暂停 / 继续 ---------- */
+  function setPauseUI(paused){
+    el.card.classList.toggle('paused', paused);
+    el.pauseIcon.innerHTML = paused ? PLAY_SVG : PAUSE_SVG;
+    el.pauseLabel.textContent = paused ? '继续' : '暂停';
+    el.pause.setAttribute('aria-label', paused ? '继续' : '暂停');
+    el.stallTxt.textContent = paused ? '已暂停' : STALL_TEXT;
+  }
+  function resetPauseState(){
+    st.paused = false; st.pauseAt = 0; st.pausedTotal = 0;
+    el.card.classList.remove('paused');
+    el.pauseIcon.innerHTML = PAUSE_SVG;
+    el.pauseLabel.textContent = '暂停';
+    el.pause.setAttribute('aria-label', '暂停');
+    el.stallTxt.textContent = STALL_TEXT;
+  }
+  el.pause.addEventListener('click', () => {
+    if (!st.active || !st.canPause) return;
+    if (st.paused){
+      st.pausedTotal += performance.now() - st.pauseAt;
+      st.paused = false;
+      setPauseUI(false);
+      st.lastPaintAt = 0;
+      if (invoke) invoke('pause_compress', { paused: false }).catch(() => {});
+    } else {
+      st.pauseAt = performance.now();
+      st.paused = true;
+      setPauseUI(true);
+      if (invoke) invoke('pause_compress', { paused: true }).catch(() => {});
+    }
+  });
+
+  /* ---------- 开始 / 结束 / 失败 ---------- */
   function begin(opts){
     opts = opts || {};
     clearTimer();
     if (opts.theme) document.documentElement.dataset.theme = opts.theme === 'light' ? 'light' : 'dark';
+    syncGlassTheme();
     st.kind = opts.kind || 'extract';
     st.channel = CHANNELS[st.kind] || 'extract';
     st.active = true; st.done = false; st.fail = false; st.indet = false; st.cancelling = false;
+    st.canPause = st.kind === 'compress';
     st.encPhase = 0;
     st.baseSub = opts.sub || '';
     st.dest = opts.dest || '';
     st.canCancel = opts.canCancel !== false;
-    st.targetPct = 0; st.shownPct = 0; st.doneBytes = 0; st.totalBytes = 0; st.outBytes = 0;
-    st.rate = 0; st.lastDone = -1; st.lastEventT = 0; st.evCount = 0;
-    st.elapsed = 0; st.finishedElapsed = 0; st.uiAcc = 0;
-    st.lastPctText = -1; st.lastSpeedText = ''; st.lastBytesText = ''; st.lastEtaText = '';
+    st.targetPct = 0; st.dispPct = 0; st.doneBytes = 0; st.totalBytes = 0; st.outBytes = 0;
+    st.rate = 0; st.curSize = 0; st.curStartAt = 0; st.curBaseDone = 0;
+    st.lastDone = -1; st.lastEventT = 0; st.evCount = 0;
+    st.elapsed = 0; st.finishedElapsed = 0; st.uiAcc = 0; st.animT = 0; st.pausedTotal = 0; st.paused = false; st.pauseAt = 0;
+    st.startedAt = performance.now(); st.lastPaintAt = 0; st.lastRafAt = 0;
+    st.lastGrowAt = st.startedAt; st.stalled = false; st.stallStartElapsed = 0;
+    st.lastPctText = -1; st.lastSpeedText = ''; st.lastBytesText = ''; st.lastEtaText = ''; st.lastSubText = '';
     st.samples = []; st.rows = []; st.curFile = ''; st.chartMax = 8;
     el.files.innerHTML = '';
+    el.filesBox.classList.remove('open');
+    el.filesToggle.setAttribute('aria-expanded', 'false');
+    el.filesCur.__last = ''; el.filesCur.textContent = '';
+    refreshFilesHeader();
     el.error.textContent = '';
     el.error.classList.remove('show');
-    el.card.classList.remove('done', 'indet', 'fail');
-    syncIcons(st.kind === 'compress' || st.kind === 'update' || st.kind === 'encrypt' ? 'box' : 'down');
+    el.card.classList.remove('done', 'indet', 'fail', 'stalled', 'paused');
+    el.stallTxt.textContent = STALL_TEXT;
     el.title.textContent = TITLES[st.kind] || '处理中';
     el.sub.textContent = st.baseSub;
     el.pct.textContent = '0';
@@ -652,15 +900,17 @@
     el.cancel.classList.toggle('hidden', !st.canCancel);
     el.cancel.disabled = false;
     el.cancelLabel.textContent = '取消';
-    el.bg.classList.remove('hidden');
-    el.bg.disabled = false;
-    el.bg.textContent = '关闭';
-    el.main.classList.add('hidden');
-    el.main.classList.remove('ok');
-    refreshTheme();
+    el.pause.classList.toggle('hidden', !st.canPause);
+    el.pause.disabled = false;
+    resetPauseState();
+    el.main.classList.remove('show', 'ok');
+    el.main.disabled = false;
     measureChart();
     if (st.kind === 'compress' || st.kind === 'update' || st.kind === 'encrypt'){ st.indet = true; el.card.classList.add('indet'); }
     loopStart();
+    scheduleFit();
+    setTimeout(scheduleFit, 60);
+    setTimeout(scheduleFit, 220);
   }
   function onEvent(channel, p){
     if (!st.active || channel !== st.channel || !p) return;
@@ -668,6 +918,7 @@
     const done = Number(p.done) || 0, total = Number(p.total) || 0;
     st.evCount++;
     const hasPct = p.pct != null && Number.isFinite(Number(p.pct));
+    if (hasPct || st.lastDone < 0 || done > st.lastDone) st.lastGrowAt = now;
     if (hasPct){
       st.encPhase = Number(p.phase) || st.encPhase || 1;
       st.targetPct = clamp(Number(p.pct), 0, 100);
@@ -681,19 +932,23 @@
       st.indet = true;
       el.card.classList.add('indet');
     }
-    if (st.lastDone >= 0 && now - st.lastEventT > 10){
+    if (st.lastDone >= 0 && done > st.lastDone){
       const dt = (now - st.lastEventT) / 1000;
       const delta = done - st.lastDone;
-      if (delta >= 0 && dt > 0.008){
+      // 只把「跨文件累计」的间隔当作有效速率样本：7z 读文件瞬间完成时会有毫秒级小事件，
+      // 用 0.25s 门槛过滤掉，避免速度被瞬时读取峰值拉爆
+      if (dt >= 0.25){
         const inst = delta / 1048576 / dt;
-        if (inst < 30000) st.rate += (inst - st.rate) * 0.32;
+        if (inst < 5000){
+          st.rate += (inst - st.rate) * 0.32;
+        }
       }
     }
     st.lastDone = done;
     st.lastEventT = now;
     st.doneBytes = done;
     if (channel === 'compress' && p.out != null) st.outBytes = Number(p.out) || 0;
-    if (p.current) pushFile(String(p.current));
+    if (p.current) pushFile(String(p.current), Number(p.cur_size) || 0, done, now);
   }
   function finish(opts){
     opts = opts || {};
@@ -703,19 +958,24 @@
     st.done = true;
     st.fail = false;
     if (st.raf){ cancelAnimationFrame(st.raf); st.raf = 0; }
+    if (st.paused && invoke){ invoke('pause_compress', { paused: false }).catch(() => {}); }
+    st.paused = false;
     if (opts.totalBytes != null){
       st.totalBytes = Number(opts.totalBytes) || 0;
       st.doneBytes = st.totalBytes;
     }
     if (opts.outBytes != null) st.outBytes = Number(opts.outBytes) || 0;
-    st.finishedElapsed = opts.elapsed != null ? Number(opts.elapsed) : st.elapsed;
-    st.targetPct = 100; st.shownPct = 100; st.indet = false;
-    el.card.classList.remove('indet', 'fail');
+    st.finishedElapsed = opts.elapsed != null ? Number(opts.elapsed) - (st.pausedTotal / 1000) : st.elapsed;
+    if (!(st.finishedElapsed > 0)) st.finishedElapsed = Math.max(0, st.elapsed);
+    st.targetPct = 100; st.dispPct = 100; st.indet = false; st.stalled = false;
+    el.card.classList.remove('indet', 'fail', 'stalled', 'paused');
+    el.stallTxt.textContent = STALL_TEXT;
     el.card.classList.add('done');
-    syncIcons('done');
+    resetPauseState();
     el.title.textContent = opts.title || '完成';
     if (opts.sub != null) st.baseSub = opts.sub;
     st.curFile = '';
+    st.lastSubText = '';
     if (opts.dest) st.dest = opts.dest;
     el.error.classList.remove('show');
     st.rows.forEach(r => {
@@ -735,17 +995,22 @@
     el.bytes.textContent = st.totalBytes > 0 ? (fmtBytes(st.totalBytes) + ' / ' + fmtBytes(st.totalBytes)) : fmtBytes(st.doneBytes);
     el.eta.textContent = '用时 ' + fmtClock(st.finishedElapsed);
     el.cancel.classList.add('hidden');
-    el.bg.classList.remove('hidden');
-    el.bg.textContent = '关闭';
+    el.pause.classList.add('hidden');
+    setText(el.filesCur, '全部完成');
     if (st.dest){
       el.main.classList.remove('hidden');
-      el.main.classList.add('ok');
+      el.main.classList.add('show', 'ok');
       el.main.textContent = '打开文件夹';
     } else {
-      el.main.classList.add('hidden');
+      // 没有可打开的目标文件夹（如测试完成 / 直接打开）：保留一个「关闭」出口
+      el.main.classList.remove('hidden', 'ok');
+      el.main.classList.add('show');
+      el.main.textContent = '关闭';
     }
     measureChart();
     drawChart();
+    scheduleFit();
+    setTimeout(scheduleFit, 60);
     if (opts.autoClose){
       st.autoTimer = setTimeout(() => { closeWindow(); }, Number(opts.autoClose) || 800);
     }
@@ -757,36 +1022,44 @@
     st.done = true;
     st.fail = true;
     if (st.raf){ cancelAnimationFrame(st.raf); st.raf = 0; }
+    if (st.paused && invoke){ invoke('pause_compress', { paused: false }).catch(() => {}); }
+    st.paused = false;
+    resetPauseState();
     if (r.elapsed != null) st.finishedElapsed = Number(r.elapsed) || 0;
     if (r.totalBytes != null){ st.totalBytes = Number(r.totalBytes) || 0; st.doneBytes = Math.min(st.doneBytes, st.totalBytes); }
     st.curFile = '';
+    st.stalled = false;
     // 失败后停止所有进行中的动画：当前文件行的转圈与不确定进度条改为静止的红叉状态
-    st.rows.forEach(r => {
-      if (r.state === 'active' || r.state === 'unknown'){
-        r.state = 'fail';
-        r.el.className = 'frow fail';
-        r.stat.innerHTML = STAT_FAIL;
-        r.pct.textContent = '';
-        r.bar.style.transform = 'scaleX(0)';
+    st.rows.forEach(row => {
+      if (row.state === 'active' || row.state === 'unknown'){
+        row.state = 'fail';
+        row.el.className = 'frow fail';
+        row.stat.innerHTML = STAT_FAIL;
+        row.pct.textContent = '';
+        row.bar.style.transform = 'scaleX(0)';
       }
     });
-    el.card.classList.remove('indet', 'done');
+    el.card.classList.remove('indet', 'done', 'stalled', 'paused');
+    el.stallTxt.textContent = STALL_TEXT;
     el.card.classList.add('fail');
-    syncIcons('fail');
     el.title.textContent = r.title || '操作失败';
     st.baseSub = r.sub || '';
     el.sub.textContent = st.baseSub;
+    st.lastSubText = st.baseSub;
     const detail = r.detail != null ? String(r.detail) : '';
     el.error.textContent = detail;
     el.error.classList.toggle('show', !!detail);
     el.cancel.classList.add('hidden');
     el.cancel.disabled = false;
-    el.bg.classList.remove('hidden');
-    el.bg.textContent = '关闭';
-    el.main.classList.add('hidden');
-    el.main.classList.remove('ok');
+    el.pause.classList.add('hidden');
+    setText(el.filesCur, r.title || '');
+    el.main.classList.remove('hidden', 'ok');
+    el.main.classList.add('show');
+    el.main.textContent = '关闭';
+    el.main.disabled = false;
     updateTexts();
-    refreshTheme();
+    scheduleFit();
+    setTimeout(scheduleFit, 60);
   }
   function applyResult(r){
     if (!r || typeof r !== 'object') return;
@@ -800,6 +1073,7 @@
       st.cancelling = true;
       el.cancel.disabled = true;
       el.cancelLabel.textContent = '正在取消…';
+      if (st.paused) setPauseUI(false);
       if (invoke){
         try { await invoke(st.channel === 'compress' ? 'cancel_compress' : 'cancel_extract'); } catch (e) {}
       }
@@ -815,13 +1089,20 @@
     el.cancel.disabled = true;
     el.cancelLabel.textContent = '正在取消…';
     el.title.textContent = '正在取消';
+    el.pause.disabled = true;
     if (invoke){
       invoke(st.channel === 'compress' ? 'cancel_compress' : 'cancel_extract').catch(() => {});
     }
   }
   el.cancel.addEventListener('click', cancel);
-  el.bg.addEventListener('click', closeWindow);
   el.close.addEventListener('click', closeWindow);
+  el.filesToggle.addEventListener('click', () => {
+    const open = el.filesBox.classList.toggle('open');
+    el.filesToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    scheduleFit();
+    setTimeout(scheduleFit, 240);
+    setTimeout(scheduleFit, 320);
+  });
   el.min.addEventListener('click', () => {
     const tw = window.__TAURI__;
     if (tw && tw.window){
@@ -829,14 +1110,79 @@
     }
   });
   el.main.addEventListener('click', () => {
-    if (!st.done || !st.dest) return;
-    if (invoke) invoke('reveal_path', { path: st.dest, select: false }).catch(() => {});
+    if (!st.done) return;
+    if (st.active) return;
+    if (!st.fail && st.dest){
+      if (invoke) invoke('reveal_path', { path: st.dest, select: false }).catch(() => {});
+    }
     closeWindow();
   });
   if (window.ResizeObserver){
-    try { new ResizeObserver(() => { if (st.active){ measureChart(); drawChart(); } }).observe(el.chart); } catch (e) {}
+    try {
+      new ResizeObserver(() => {
+        if (st.active && !st.paused){ measureChart(); drawChart(); }
+        scheduleFit();
+      }).observe(el.chart);
+      new ResizeObserver(() => scheduleFit()).observe(el.card);
+    } catch (e) {}
   }
 
+  /* ---------- 进度窗自适应卡片大小（整窗就是玻璃卡片，圆角由系统裁切） ---------- */
+  let fitRaf = 0, fitLastW = 0, fitLastH = 0;
+  function fitWindow(){
+    fitRaf = 0;
+    const tw = window.__TAURI__;
+    if (!tw || !tw.window) return;
+    const card = el.card;
+    // 先解除上次的高度上限再量真实内容高度：否则内容收缩后量到的只是被限制后的高度，
+    // 会出现「限制 → 量到限制值 → 解除限制 → 又限制」的来回抖动
+    card.style.maxHeight = 'none';
+    const w = Math.ceil(card.offsetWidth);
+    let h = Math.ceil(card.offsetHeight);
+    if (w < 40 || h < 40){ card.style.maxHeight = ''; return; }
+    const dpr = window.devicePixelRatio || 1;
+    const availH = Math.round((window.screen.availHeight || 900) * dpr);
+    const availTop = Math.round((window.screen.availTop || 0) * dpr);
+    const maxH = Math.max(Math.round(220 * dpr), availH - Math.round(24 * dpr));
+    let newW = Math.round(w * dpr), newH = Math.round(h * dpr);
+    if (newH > maxH){
+      // 屏幕放不下整张卡片：高度封顶，只让文件列表在卡片内部滚动
+      newH = maxH;
+      card.style.maxHeight = Math.floor(maxH / dpr) + 'px';
+    } else {
+      card.style.maxHeight = '';
+    }
+    if (newW === fitLastW && newH === fitLastH) return;
+    fitLastW = newW; fitLastH = newH;
+    try {
+      const win = tw.window.getCurrentWindow();
+      const hasSize = !!tw.window.PhysicalSize;
+      const hasPos = !!tw.window.PhysicalPosition;
+      win.outerSize().then(size => {
+        const done = () => {
+          if (!hasPos) return;
+          win.outerPosition().then(pos => {
+            const nx = pos.x + Math.round((size.width - newW) / 2);
+            let ny = pos.y;
+            const bottom = availTop + maxH + Math.round(12 * dpr);
+            if (ny + newH > bottom) ny = Math.max(availTop + Math.round(12 * dpr), bottom - newH);
+            Promise.resolve(win.setPosition(new tw.window.PhysicalPosition(nx, ny))).catch(() => {});
+          }).catch(() => {});
+        };
+        if (hasSize){
+          Promise.resolve(win.setSize(new tw.window.PhysicalSize(newW, newH))).then(done).catch(() => {});
+        } else {
+          done();
+        }
+      }).catch(() => {});
+    } catch (e) {}
+  }
+  function scheduleFit(){
+    if (fitRaf) return;
+    fitRaf = requestAnimationFrame(fitWindow);
+  }
+
+  /* ---------- 启动 ---------- */
   function boot(){
     if (!invoke) return;
     if (twApi.event){
@@ -845,6 +1191,14 @@
       twApi.event.listen('progress-init', (e) => begin(e.payload));
       twApi.event.listen('progress-result', (e) => applyResult(e.payload));
       twApi.event.listen('progress-close-request', () => closeWindow());
+      // 主窗切换深浅主题：正在进行的进度小窗同步切页面配色（否则浅色亚克力 + 深色页面会发灰）
+      twApi.event.listen('app-theme', (e) => {
+        const t = (e && e.payload === 'light') ? 'light' : 'dark';
+        if (document.documentElement.dataset.theme !== t){
+          document.documentElement.dataset.theme = t;
+          try { st.lastPaintAt = 0; measureChart(); drawChart(); } catch (err) {}
+        }
+      });
     }
     invoke('progress_state').then(state => {
       const init = state && state.init;
@@ -853,7 +1207,7 @@
       if (result) applyResult(result);
     }).catch(() => {});
   }
-  // 整窗拖拽：除按钮、滚动条、错误文本外，卡片任意位置与窗口空白边距都可拖动
+  // 整窗拖拽：除按钮、滚动条、错误文本外，卡片任意位置都可拖动
   (function initDrag(){
     const tw = window.__TAURI__;
     if (!tw || !tw.window) return;
@@ -877,7 +1231,6 @@
       if (!node) return false;
       const r = node.getBoundingClientRect();
       if (x < r.left || x > r.right || y < r.top || y > r.bottom) return false;
-      // 垂直滚动条位于右侧约 6~8px
       return node.scrollHeight > node.clientHeight + 1 && x >= r.right - 10;
     }
     document.addEventListener('pointerdown', (e) => {
@@ -885,7 +1238,7 @@
       const t = e.target;
       if (t && t.closest && t.closest(IGNORE)) return;
       if (hitScrollbar(e.clientX, e.clientY, card)) return;
-      if (t && t.closest && hitScrollbar(e.clientX, e.clientY, t.closest('.prog-files'))) return;
+      if (t && t.closest && hitScrollbar(e.clientX, e.clientY, t.closest('.files-list'))) return;
       stopDrag();
       const d = {
         pointerId: e.pointerId,

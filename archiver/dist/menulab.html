@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>磨砂实时调参台</title>
+<style>
+  * { box-sizing: border-box; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    background: transparent; color: #e8eaed;
+    font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+    font-size: 13px;
+  }
+  .win {
+    position: absolute; inset: 5px; display: flex; flex-direction: column;
+    background: rgba(28, 29, 33, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 12px; overflow: hidden;
+    box-shadow: 0 12px 40px rgba(0,0,0,.45);
+  }
+  .titlebar {
+    height: 40px; flex: 0 0 40px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 10px 0 14px; cursor: move; background: rgba(255,255,255,0.03);
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .titlebar .ttl { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; color: #f2f4f8; pointer-events: none; }
+  .titlebar .ttl svg { width: 15px; height: 15px; color: #69b4ff; }
+  .tb-btns { display: flex; align-items: center; gap: 6px; }
+  .tb-btn {
+    height: 26px; min-width: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid transparent;
+    background: transparent; color: #cfd4dc; cursor: pointer; font-size: 12px; font-family: inherit;
+  }
+  .tb-btn:hover { background: rgba(255,255,255,0.1); color: #fff; }
+  .tb-btn.on { background: rgba(80,160,255,0.18); color: #8cc8ff; border-color: rgba(105,180,255,0.35); }
+  .tb-btn.close:hover { background: #e81123; color: #fff; }
+
+  .body { flex: 1; overflow-y: auto; padding: 10px 11px 14px; user-select: text; }
+  .body::-webkit-scrollbar { width: 8px; }
+  .body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.16); border-radius: 4px; }
+
+  .card {
+    background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 10px; padding: 10px 11px; margin-bottom: 10px;
+  }
+  .sec-hd { font-weight: 600; font-size: 12.5px; color: #9ecbff; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+  .sec-hd .sub { font-weight: 400; font-size: 11px; color: rgba(232,234,237,0.5); }
+
+  select, input[type="number"], textarea {
+    font-family: inherit; font-size: 12.5px; color: #eef1f6;
+    background: #23252b; border: 1px solid rgba(255,255,255,0.16); border-radius: 6px;
+    outline: none;
+  }
+  select { width: 100%; height: 32px; padding: 0 8px; cursor: pointer; }
+  select:focus, input[type="number"]:focus, textarea:focus { border-color: #58a6ff; }
+
+  .btn {
+    height: 29px; padding: 0 10px; border-radius: 6px; cursor: pointer;
+    background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.14);
+    color: #e8eaed; font-family: inherit; font-size: 12px; white-space: nowrap;
+  }
+  .btn:hover { background: rgba(255,255,255,0.14); border-color: rgba(255,255,255,0.25); }
+  .btn.primary { background: rgba(56,132,240,0.26); border-color: rgba(88,166,255,0.5); color: #a8d4ff; }
+  .btn.primary:hover { background: rgba(56,132,240,0.38); }
+  .btn.warn { border-color: rgba(255,150,100,0.4); color: #ffc49b; }
+
+  .row-btns { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .row-btns .btn { flex: 1; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+  .grid-2 .btn { width: 100%; }
+
+  .hint { font-size: 11.5px; color: rgba(232,234,237,0.65); margin-top: 7px; line-height: 1.45; }
+  .hint strong { color: #8cc8ff; font-weight: 600; }
+
+  .tabs { display: flex; gap: 6px; margin-bottom: 9px; }
+  .tabs button {
+    flex: 1; height: 30px; border-radius: 7px; cursor: pointer; font-family: inherit; font-size: 12.5px; font-weight: 600;
+    background: rgba(255,255,255,0.05); color: #b9c0cc; border: 1px solid rgba(255,255,255,0.12);
+  }
+  .tabs button.on { background: rgba(88,166,255,0.2); color: #9fd0ff; border-color: rgba(88,166,255,0.55); }
+
+  .fld { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  .fld label { width: 68px; flex: 0 0 68px; color: #d0d5de; font-size: 12px; }
+  .fld input[type="range"] { flex: 1; min-width: 0; accent-color: #58a6ff; height: 20px; cursor: pointer; }
+  .fld input[type="number"] { width: 60px; flex: 0 0 60px; height: 26px; text-align: right; padding: 0 5px; }
+  .fld .unit { width: 20px; font-size: 11px; color: rgba(232,234,237,0.5); }
+
+  .swatch-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+  .swatch { width: 46px; height: 30px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.25); flex: 0 0 46px; }
+  .swatch-info { font-size: 11.5px; color: rgba(232,234,237,0.75); line-height: 1.4; }
+
+  .chk { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #cfd5df; margin: 6px 0; cursor: pointer; }
+  .chk input { accent-color: #58a6ff; cursor: pointer; }
+
+  .live-box {
+    background: rgba(0,0,0,0.28); border: 1px solid rgba(105,180,255,0.22); border-radius: 7px;
+    padding: 7px 8px; margin-top: 9px; font-family: Consolas, "Microsoft YaHei UI", monospace;
+    font-size: 11px; line-height: 1.55; color: #b8e3b0; max-height: 118px; overflow-y: auto; user-select: text;
+  }
+  .live-line.hl { color: #8cc8ff; font-weight: 700; }
+
+  details summary { cursor: pointer; font-weight: 600; color: #9ecbff; font-size: 12.5px; outline: none; }
+  textarea#cssOut { width: 100%; height: 92px; resize: vertical; padding: 6px 8px; font-family: Consolas, monospace; font-size: 11px; margin-top: 6px; }
+  .msg-line { font-size: 11.5px; color: #8ee0a4; min-height: 16px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="win" id="winRoot">
+  <div class="titlebar" id="titlebar">
+    <div class="ttl">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="9"/></svg>
+      <span>磨砂实时调参台（按住此栏拖动）</span>
+    </div>
+    <div class="tb-btns">
+      <button class="tb-btn on" id="btnTop" title="窗口始终置顶，方便边点菜单边看效果">置顶</button>
+      <button class="tb-btn close" id="btnClose" title="关闭调参台（恢复菜单 1 秒自动收起）">✕</button>
+    </div>
+  </div>
+  <div class="body">
+    <!-- ① 目标窗口选择 -->
+    <div class="card">
+      <div class="sec-hd">① 选择要调的窗口 <span class="sub">下拉框选具体窗口</span></div>
+      <select id="targetSel"><option value="all">全部窗口（统一联动）</option></select>
+      <div class="row-btns">
+        <button class="btn" id="btnRefreshWins">刷新窗口列表</button>
+        <button class="btn" id="btnFocusWin">把选中窗口提到前面</button>
+      </div>
+      <div class="hint" id="targetHint"></div>
+      <div class="row-btns" id="targetBtns" style="display:none">
+        <button class="btn primary" id="btnApplyToAll">把此套应用到全部窗口</button>
+        <button class="btn" id="btnClearTarget">取消此窗单独设置</button>
+      </div>
+    </div>
+
+    <!-- ② 弹出菜单实测 -->
+    <div class="card">
+      <div class="sec-hd">② 在选中窗口弹出菜单看效果 <span class="sub">弹出前自动收起其它菜单</span></div>
+      <div class="grid-2">
+        <button class="btn primary" data-pop="edit">弹出「编辑」菜单</button>
+        <button class="btn" data-pop="file">弹出「文件」菜单</button>
+        <button class="btn" data-pop="more">弹出「…」菜单</button>
+        <button class="btn" data-pop="ctx">弹出右键样式菜单</button>
+      </div>
+      <div class="row-btns">
+        <button class="btn" id="btnOpenDlg">打开设置窗</button>
+        <button class="btn" id="btnDlgSel">弹出设置窗下拉框</button>
+      </div>
+    </div>
+
+    <!-- ③ 参数调节 -->
+    <div class="card">
+      <div class="sec-hd">③ 磨砂参数调节</div>
+      <div class="tabs">
+        <button id="tabDark" class="on">深色参数</button>
+        <button id="tabLight">浅色参数</button>
+      </div>
+      <label class="chk"><input type="checkbox" id="chkSyncTheme" checked> 切页签时同步切换窗口界面的深浅主题</label>
+      <div id="sliders">
+        <div class="fld" data-f="a"><label>不透明度</label><input type="range" min="0" max="1" step="0.01"><input type="number" min="0" max="1" step="0.01"></div>
+        <div class="fld" data-f="bl"><label>模糊强度</label><input type="range" min="0" max="60" step="0.5"><input type="number" min="0" max="60" step="0.5"><span class="unit">px</span></div>
+        <div class="fld" data-f="st"><label>饱和度</label><input type="range" min="100" max="200" step="1"><input type="number" min="100" max="200" step="1"><span class="unit">%</span></div>
+        <div class="fld" data-f="r"><label>底色 R</label><input type="range" min="0" max="255" step="1"><input type="number" min="0" max="255" step="1"></div>
+        <div class="fld" data-f="g"><label>底色 G</label><input type="range" min="0" max="255" step="1"><input type="number" min="0" max="255" step="1"></div>
+        <div class="fld" data-f="b"><label>底色 B</label><input type="range" min="0" max="255" step="1"><input type="number" min="0" max="255" step="1"></div>
+        <div class="fld" data-f="rd"><label>圆角</label><input type="range" min="0" max="24" step="1"><input type="number" min="0" max="24" step="1"><span class="unit">px</span></div>
+        <div class="fld" data-f="bd"><label>边框浓度</label><input type="range" min="0" max="0.5" step="0.01"><input type="number" min="0" max="0.5" step="0.01"></div>
+        <div class="fld" data-f="sh"><label>阴影强度</label><input type="range" min="0" max="3" step="0.05"><input type="number" min="0" max="3" step="0.05"></div>
+      </div>
+      <div class="swatch-row">
+        <div class="swatch" id="swatchBox"></div>
+        <div class="swatch-info" id="swatchInfo"></div>
+      </div>
+      <div class="row-btns">
+        <button class="btn primary" id="btnStrong">强模糊检验 (a=.15 / bl=30)</button>
+        <button class="btn" id="btnResetTab">本页签恢复默认</button>
+      </div>
+      <div class="sec-hd" style="margin-top:10px;margin-bottom:0;font-size:11.5px;color:#8ee0a4">各窗口当前真实生效的计算样式（每 0.6s 实测）</div>
+      <div class="live-box" id="liveBox">正在读取各窗口状态…</div>
+    </div>
+
+    <!-- ④ 窗口亚克力底色 -->
+    <div class="card">
+      <details id="wgDetails">
+        <summary>窗口本身的亚克力底色（所有窗口联动）</summary>
+        <div style="margin-top:8px">
+          <label class="chk"><input type="checkbox" id="wgOn"> 启用窗口底色覆盖（取消勾选恢复原状）</label>
+          <div class="fld" data-wf="r"><label>底色 R</label><input type="range" min="0" max="255" step="1"><input type="number" min="0" max="255" step="1"></div>
+          <div class="fld" data-wf="g"><label>底色 G</label><input type="range" min="0" max="255" step="1"><input type="number" min="0" max="255" step="1"></div>
+          <div class="fld" data-wf="b"><label>底色 B</label><input type="range" min="0" max="255" step="1"><input type="number" min="0" max="255" step="1"></div>
+          <div class="fld" data-wf="a"><label>不透明度</label><input type="range" min="0" max="1" step="0.01"><input type="number" min="0" max="1" step="0.01"></div>
+          <div class="hint">调低不透明度（alpha）会让窗口本体更透，透出后面的桌面/壁纸。</div>
+        </div>
+      </details>
+    </div>
+
+    <!-- ⑤ 导出与重置 -->
+    <div class="card">
+      <div class="sec-hd">导出参数与重置</div>
+      <textarea id="cssOut" readonly spellcheck="false"></textarea>
+      <div class="row-btns">
+        <button class="btn primary" id="btnCopyCss">复制当前目标两套 CSS</button>
+        <button class="btn warn" id="btnResetAll">全部恢复默认并清除覆盖</button>
+      </div>
+      <div class="msg-line" id="msgLine"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const tw = window.__TAURI__;
+  const invoke = (cmd, args) => tw.core.invoke(cmd, args || {});
+  const curWin = tw.window.getCurrentWindow();
+  window.addEventListener('error', (e) => { const m = document.getElementById('msgLine'); if (m) m.textContent = 'JS ERR: ' + e.message; });
+  const PhysicalPosition = tw.window.PhysicalPosition;
+
+  /* ---------- 自定义拖拽（与主窗口同一套逻辑，避免 Windows 透明窗模态拖拽粘鼠标） ---------- */
+  (function setupDrag(){
+    const dragRegion = document.getElementById('titlebar');
+    let drag = null;
+    function stopDrag(){
+      if (!drag) return;
+      const d = drag; drag = null;
+      if (d.raf) cancelAnimationFrame(d.raf);
+      try { if (dragRegion.hasPointerCapture && dragRegion.hasPointerCapture(d.pointerId)) dragRegion.releasePointerCapture(d.pointerId); } catch (e) {}
+    }
+    dragRegion.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.isPrimary === false) return;
+      if (e.target.closest && e.target.closest('button, input, select')) return;
+      stopDrag();
+      const d = { pointerId: e.pointerId, sx: e.screenX, sy: e.screenY, nx: e.screenX, ny: e.screenY, base: null, dpr: window.devicePixelRatio || 1, raf: 0 };
+      drag = d;
+      try { dragRegion.setPointerCapture(e.pointerId); } catch (err) {}
+      curWin.outerPosition().then(pos => { if (drag === d) d.base = { x: pos.x, y: pos.y }; }).catch(() => { if (drag === d) stopDrag(); });
+    });
+    dragRegion.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      if ((e.buttons & 1) === 0){ stopDrag(); return; }
+      const d = drag; d.nx = e.screenX; d.ny = e.screenY;
+      if (!d.base || d.raf) return;
+      d.raf = requestAnimationFrame(() => {
+        d.raf = 0;
+        if (drag !== d || !d.base) return;
+        const dpr = d.dpr || window.devicePixelRatio || 1;
+        const x = Math.round(d.base.x + (d.nx - d.sx) * dpr);
+        const y = Math.round(d.base.y + (d.ny - d.sy) * dpr);
+        const pos = PhysicalPosition ? new PhysicalPosition(x, y) : { x, y };
+        Promise.resolve(curWin.setPosition(pos)).catch(() => {});
+      });
+    });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => dragRegion.addEventListener(ev, stopDrag));
+    window.addEventListener('blur', stopDrag);
+  })();
+
+  /* ---------- 参数存储（与 index.html 使用同一组 localStorage key） ---------- */
+  const LS_KEY = '__bzMenuLabParamsV1';
+  const TP_KEY = '__bzMenuLabTargetsV1';
+  const WG_KEY = '__bzWinGlassLabV1';
+  const DEFAULTS = {
+    dark:  { r:34,  g:34,  b:35,  a:0.61, bl:9,  st:130, bd:0.00, rd:10, sh:1.0 },
+    light: { r:250, g:250, b:251, a:0.66, bl:6,  st:130, bd:0.00, rd:10, sh:1.0 }
+  };
+  function clone(o){ return JSON.parse(JSON.stringify(o)); }
+  function mergeSet(base, patch){
+    const out = clone(base);
+    if (patch){ for (const k in out){ if (patch[k] !== undefined) out[k] = patch[k]; } }
+    return out;
+  }
+  function defWg(){ return { enabled:false, r:24, g:24, b:26, a:0.40 }; }
+
+  let P = { dark: clone(DEFAULTS.dark), light: clone(DEFAULTS.light) };
+  let TP = {};
+  let WG = defWg();
+  try {
+    const j = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+    if (j && j.dark) P.dark = mergeSet(DEFAULTS.dark, j.dark);
+    if (j && j.light) P.light = mergeSet(DEFAULTS.light, j.light);
+    TP = JSON.parse(localStorage.getItem(TP_KEY) || '{}') || {};
+    WG = Object.assign(defWg(), JSON.parse(localStorage.getItem(WG_KEY) || 'null') || {});
+  } catch (e) {}
+
+  let curTab = 'dark';
+  let editTarget = 'all';
+  let seqCounter = 0;
+  let alwaysOnTop = true;
+  const liveMap = {};
+  let winTitles = {};
+
+  const $ = (s) => document.querySelector(s);
+
+  function send(payload){
+    seqCounter = (seqCounter + 1) % 1000;
+    const p = Object.assign({ src: 'lab', seq: Date.now() * 1000 + seqCounter }, payload);
+    invoke('menu_lab_broadcast', { payload: p }).catch(() => {});
+  }
+
+  function bgStr(c){ return 'rgba(' + c.r + ',' + c.g + ',' + c.b + ',' + (+c.a).toFixed(2) + ')'; }
+  function shadowFor(t, c){
+    const k = c.sh;
+    if (t === 'dark'){
+      return '0 ' + (7.2*k).toFixed(1) + 'px ' + (18*k).toFixed(1) + 'px rgba(0,0,0,' + (0.28*k).toFixed(3) + '), 0 ' +
+             (1.2*k).toFixed(1) + 'px ' + (3.6*k).toFixed(1) + 'px rgba(0,0,0,' + (0.18*k).toFixed(3) + ')';
+    }
+    return '0 ' + (13.2*k).toFixed(1) + 'px ' + (39.6*k).toFixed(1) + 'px rgba(15,23,42,' + (0.198*k).toFixed(3) + '), 0 ' +
+           (3.3*k).toFixed(1) + 'px ' + (9.9*k).toFixed(1) + 'px rgba(15,23,42,' + (0.099*k).toFixed(3) + ')';
+  }
+  function ruleFor(t, pair){
+    const c = pair[t];
+    const sels = ['.menu-pop', '.more-menu', '.ctx', '.pv-select-pop'];
+    const fullSel = sels.map(s => 'html[data-theme="' + t + '"] ' + s + s).join(', ');
+    return fullSel + '{\n  background: ' + bgStr(c) + ' !important;\n  -webkit-backdrop-filter: blur(' + c.bl + 'px) saturate(' + c.st + '%) !important;\n  backdrop-filter: blur(' + c.bl + 'px) saturate(' + c.st + '%) !important;\n  border: 1px solid ' + (t === 'dark' ? 'rgba(255,255,255,' : 'rgba(15,23,42,') + (+c.bd).toFixed(2) + ') !important;\n  border-radius: ' + c.rd + 'px !important;\n  box-shadow: ' + shadowFor(t, c) + ' !important;\n}';
+  }
+
+  function editPair(){
+    if (editTarget === 'all') return P;
+    if (!TP[editTarget]) TP[editTarget] = clone(P);
+    return TP[editTarget];
+  }
+
+  function persistAndBroadcast(){
+    if (editTarget === 'all'){
+      try { localStorage.setItem(LS_KEY, JSON.stringify(P)); } catch (e) {}
+      send({ kind: 'params', scope: 'all', dark: P.dark, light: P.light });
+    } else {
+      try { localStorage.setItem(TP_KEY, JSON.stringify(TP)); } catch (e) {}
+      send({ kind: 'params', scope: 'label', target: editTarget, pair: TP[editTarget] });
+    }
+    updateSwatchAndCss();
+    renderTargetHint();
+  }
+
+  function applyWg(){
+    try { localStorage.setItem(WG_KEY, JSON.stringify(WG)); } catch (e) {}
+    invoke('window_glass_lab', { r: WG.r|0, g: WG.g|0, b: WG.b|0, a: +WG.a, enabled: !!WG.enabled }).catch(() => {});
+    send({ kind: 'wg', wg: WG });
+  }
+
+  function loadSliders(){
+    const c = editPair()[curTab];
+    document.querySelectorAll('#sliders .fld').forEach(row => {
+      const f = row.dataset.f;
+      row.querySelector('input[type="range"]').value = c[f];
+      row.querySelector('input[type="number"]').value = c[f];
+    });
+    $('#tabDark').classList.toggle('on', curTab === 'dark');
+    $('#tabLight').classList.toggle('on', curTab === 'light');
+    updateSwatchAndCss();
+  }
+
+  function updateSwatchAndCss(){
+    const pair = editPair();
+    const c = pair[curTab];
+    $('#swatchBox').style.background = bgStr(c);
+    $('#swatchBox').style.backdropFilter = 'blur(8px)';
+    $('#swatchInfo').innerHTML = '背景 <b>' + bgStr(c) + '</b><br>模糊 blur(' + c.bl + 'px) · 饱和 ' + c.st + '%';
+    $('#cssOut').value = '/* 深色主题 */\n--float-glass: ' + bgStr(pair.dark) + ';\n' + ruleFor('dark', pair) +
+                         '\n\n/* 浅色主题 */\n--float-glass: ' + bgStr(pair.light) + ';\n' + ruleFor('light', pair);
+  }
+
+  function renderTargetHint(){
+    const hasInd = editTarget !== 'all' && !!TP[editTarget];
+    $('#targetBtns').style.display = editTarget === 'all' ? 'none' : 'flex';
+    const tname = editTarget === 'all' ? '' : (winTitles[editTarget] || editTarget) + ' (' + editTarget + ')';
+    if (editTarget === 'all'){
+      $('#targetHint').innerHTML = '当前为<b>统一联动</b>：调参同时改所有窗口的全局参数。<br>想单独调某一个窗口，在上面下拉框里选它的名字即可。';
+    } else if (hasInd){
+      $('#targetHint').innerHTML = '正在为 <strong>' + tname + '</strong> 单独调参（已覆盖全局参数，其它窗口不受影响）。';
+    } else {
+      $('#targetHint').innerHTML = '当前选中 <strong>' + tname + '</strong>：只要拖动下面任意滑块，就会为它建立独立参数，其它窗口保持原样。';
+    }
+  }
+
+  function renderLiveBox(){
+    const labels = Object.keys(liveMap).sort((a, b) => (a === 'main' ? -1 : b === 'main' ? 1 : a.localeCompare(b)));
+    if (!labels.length){ $('#liveBox').textContent = '正在读取各窗口状态…'; return; }
+    $('#liveBox').innerHTML = labels.map(lb => {
+      const v = liveMap[lb];
+      const shortBf = (v.bf || '').replace(/saturate\(.*\)/, '').trim();
+      const div = document.createElement('div');
+      div.className = 'live-line' + ((editTarget === 'all' || editTarget === lb) ? ' hl' : '');
+      div.textContent = '● ' + lb + ' [' + (v.theme === 'light' ? '浅' : '深') + '] ' + shortBf + ' | ' + v.bg;
+      return div.outerHTML;
+    }).join('');
+  }
+
+  /* ---------- 窗口列表 ---------- */
+  function friendlyTitle(lb, fallback){
+    if (lb === 'main') return '主窗口';
+    if (lb === 'dlg') return '弹窗窗口（设置/提示）';
+    if (lb === 'dlg-sub') return '二级弹窗（文件关联）';
+    return fallback || ('窗口 ' + lb);
+  }
+  function refreshWinList(){
+    invoke('menu_lab_windows').then(list => {
+      const sig = (list || []).map(x => x.label).join('|');
+      const sel = $('#targetSel');
+      const prev = sel.value;
+      (list || []).forEach(it => { winTitles[it.label] = friendlyTitle(it.label, it.title); });
+      if (sel.dataset.sig !== sig){
+        sel.dataset.sig = sig;
+        sel.innerHTML = '<option value="all">全部窗口（统一联动）</option>';
+        (list || []).forEach(it => {
+          const o = document.createElement('option');
+          o.value = it.label;
+          o.textContent = winTitles[it.label] + '  (' + it.label + ')';
+          sel.appendChild(o);
+        });
+      }
+      sel.value = prev;
+      if (sel.value !== prev){
+        sel.value = 'all'; editTarget = 'all';
+      }
+      renderTargetHint();
+    }).catch(() => {});
+  }
+
+  function switchTab(t){
+    curTab = t;
+    loadSliders();
+    if ($('#chkSyncTheme').checked){
+      send({ kind: 'state', active: true, theme: curTab });
+    }
+  }
+
+  function notify(s){
+    const el = $('#msgLine');
+    el.textContent = s;
+    setTimeout(() => { if (el.textContent === s) el.textContent = ''; }, 4000);
+  }
+
+  /* ---------- 事件绑定 ---------- */
+  $('#targetSel').addEventListener('change', () => {
+    editTarget = $('#targetSel').value || 'all';
+    renderTargetHint();
+    loadSliders();
+  });
+  $('#btnRefreshWins').addEventListener('click', refreshWinList);
+  $('#btnFocusWin').addEventListener('click', () => {
+    const t = editTarget === 'all' ? 'main' : editTarget;
+    invoke('menu_lab_focus_window', { label: t }).catch(() => {});
+    notify('已把窗口 ' + t + ' 提到前面');
+  });
+  $('#btnApplyToAll').addEventListener('click', () => {
+    const pair = editPair();
+    P.dark = clone(pair.dark); P.light = clone(pair.light);
+    persistAndBroadcast();
+    notify('已把当前这套参数同步为全局统一参数');
+  });
+  $('#btnClearTarget').addEventListener('click', () => {
+    if (editTarget === 'all') return;
+    const t = editTarget;
+    delete TP[t];
+    try { localStorage.setItem(TP_KEY, JSON.stringify(TP)); } catch (e) {}
+    send({ kind: 'params', scope: 'label', target: t, remove: true });
+    loadSliders();
+    renderTargetHint();
+    notify('已取消该窗口的单独设置，恢复跟随全局参数');
+  });
+
+  document.querySelectorAll('[data-pop]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const kind = btn.dataset.pop;
+      const target = editTarget === 'all' ? 'main' : editTarget;
+      invoke('menu_lab_focus_window', { label: target }).catch(() => {});
+      send({ kind: 'action', action: 'openMenu', menuKind: kind, target: target });
+    });
+  });
+  $('#btnOpenDlg').addEventListener('click', () => {
+    invoke('dialog_open', { kind: 'settings', width: 900, height: 640, payload: null, label: 'dlg' }).then(() => {
+      setTimeout(refreshWinList, 800);
+      setTimeout(() => { $('#targetSel').value = 'dlg'; editTarget = 'dlg'; renderTargetHint(); loadSliders(); }, 900);
+      notify('已打开设置窗（选中项已自动切到 dlg）');
+    }).catch(e => notify('打开失败：' + e));
+  });
+  $('#btnDlgSel').addEventListener('click', () => {
+    const t = editTarget === 'all' ? 'dlg' : editTarget;
+    send({ kind: 'action', action: 'openSelect', target: t });
+  });
+
+  $('#tabDark').addEventListener('click', () => switchTab('dark'));
+  $('#tabLight').addEventListener('click', () => switchTab('light'));
+
+  document.querySelectorAll('#sliders .fld').forEach(row => {
+    const f = row.dataset.f;
+    const r = row.querySelector('input[type="range"]');
+    const n = row.querySelector('input[type="number"]');
+    const onInp = (v) => {
+      v = parseFloat(v);
+      if (isNaN(v)) return;
+      editPair()[curTab][f] = v;
+      if (parseFloat(r.value) !== v) r.value = v;
+      if (parseFloat(n.value) !== v) n.value = v;
+      persistAndBroadcast();
+    };
+    r.addEventListener('input', () => onInp(r.value));
+    n.addEventListener('input', () => onInp(n.value));
+  });
+
+  $('#btnStrong').addEventListener('click', () => {
+    const ep = editPair()[curTab];
+    ep.a = 0.15; ep.bl = 30; ep.st = 130;
+    persistAndBroadcast();
+    loadSliders();
+    const target = editTarget === 'all' ? 'main' : editTarget;
+    invoke('menu_lab_focus_window', { label: target }).catch(() => {});
+    send({ kind: 'action', action: 'openMenu', menuKind: 'ctx', target: target });
+    notify('已设 alpha=0.15 / blur=30，直接看菜单下方文字是否糊掉');
+  });
+  $('#btnResetTab').addEventListener('click', () => {
+    editPair()[curTab] = clone(DEFAULTS[curTab]);
+    persistAndBroadcast();
+    loadSliders();
+  });
+
+  /* 窗口亚克力 */
+  $('#wgOn').checked = !!WG.enabled;
+  document.querySelectorAll('.fld[data-wf]').forEach(row => {
+    const f = row.dataset.wf;
+    row.querySelector('input[type="range"]').value = WG[f];
+    row.querySelector('input[type="number"]').value = WG[f];
+    const onInp = (v) => {
+      v = parseFloat(v); if (isNaN(v)) return;
+      WG[f] = v; WG.enabled = true; $('#wgOn').checked = true;
+      row.querySelector('input[type="range"]').value = v;
+      row.querySelector('input[type="number"]').value = v;
+      applyWg();
+    };
+    row.querySelector('input[type="range"]').addEventListener('input', () => onInp(row.querySelector('input[type="range"]').value));
+    row.querySelector('input[type="number"]').addEventListener('input', () => onInp(row.querySelector('input[type="number"]').value));
+  });
+  $('#wgOn').addEventListener('change', () => { WG.enabled = $('#wgOn').checked; applyWg(); });
+
+  /* 导出 / 重置 */
+  $('#btnCopyCss').addEventListener('click', () => {
+    const txt = $('#cssOut').value;
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(() => notify('已复制两套 CSS 到剪贴板，直接发给 Kimi 即可')).catch(() => {
+        $('#cssOut').select(); document.execCommand('copy'); notify('已复制两套 CSS');
+      });
+    } else {
+      $('#cssOut').select(); document.execCommand('copy'); notify('已复制两套 CSS');
+    }
+  });
+  $('#btnResetAll').addEventListener('click', () => {
+    P = { dark: clone(DEFAULTS.dark), light: clone(DEFAULTS.light) };
+    TP = {}; WG = defWg();
+    try { localStorage.removeItem(LS_KEY); localStorage.removeItem(TP_KEY); localStorage.removeItem(WG_KEY); } catch (e) {}
+    $('#wgOn').checked = false;
+    invoke('window_glass_lab', { r: 0, g: 0, b: 0, a: 0, enabled: false }).catch(() => {});
+    send({ kind: 'reset', active: true });
+    loadSliders();
+    notify('已全部恢复默认并清除所有覆盖');
+  });
+
+  /* 置顶与关闭 */
+  $('#btnTop').addEventListener('click', () => {
+    alwaysOnTop = !alwaysOnTop;
+    curWin.setAlwaysOnTop(alwaysOnTop).catch(() => {});
+    $('#btnTop').classList.toggle('on', alwaysOnTop);
+  });
+  $('#btnClose').addEventListener('click', () => {
+    send({ kind: 'state', active: false });
+    send({ kind: 'action', action: 'closeMenus' });
+    curWin.close();
+  });
+  try {
+    curWin.onCloseRequested(() => {
+      send({ kind: 'state', active: false });
+      send({ kind: 'action', action: 'closeMenus' });
+    });
+  } catch (e) {}
+
+  /* 接收目标窗口回传的实测计算样式（忽略自己发出的 src:'lab' 广播） */
+  try {
+    const lp = tw.event.listen('menu-lab-sync', (e) => {
+      const p = e && e.payload;
+      if (!p || typeof p !== 'object') return;
+      if (p.kind === 'probeBack' && p.from){
+        liveMap[p.from] = p;
+        renderLiveBox();
+      }
+    });
+    if (lp && typeof lp.catch === 'function') lp.catch(err => notify('listen err: ' + err));
+  } catch (e) { notify('listen sync err: ' + e); }
+
+  /* 启动 */
+  loadSliders();
+  refreshWinList();
+  renderTargetHint();
+  send({ kind: 'state', active: true });
+  if (WG.enabled) applyWg();
+  setInterval(refreshWinList, 2000);
+  setInterval(() => send({ kind: 'probeReq' }), 600);
+})();
+</script>
+</body>
+</html>

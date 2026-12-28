@@ -651,6 +651,8 @@ struct ExtractInner {
     out_dir: PathBuf,
     /// 指定时按该映射把条目平铺成 out_dir 下的文件名（预览图片用），不再保留目录结构
     flat: Option<HashMap<u32, String>>,
+    /// 指定时剥掉条目路径开头的这段前缀再落盘（智能解压另建 `原名_智能解压` 目录时用，避免再套一层原文件夹）
+    strip: Option<PathBuf>,
     /// true 时只校验数据与 CRC，不写任何文件（测试压缩包）
     test_mode: bool,
     total: u64,
@@ -825,7 +827,12 @@ unsafe extern "system" fn cb_get_stream(
         Some(e) => e.clone(),
         None => return E_FAIL,
     };
-    let rel = sanitize_path(&entry.path);
+    let mut rel = sanitize_path(&entry.path);
+    if let Some(prefix) = &inner.strip {
+        if let Ok(stripped) = rel.strip_prefix(prefix) {
+            rel = stripped.to_path_buf();
+        }
+    }
     if rel.as_os_str().is_empty() {
         return S_OK;
     }
@@ -1535,7 +1542,22 @@ impl Archive {
     where
         F: Fn(u64, u64, Option<&str>, bool) + Send + 'static,
     {
-        self.extract_indices(None, None, out_dir, false, conflict, cancelled, progress)
+        self.extract_indices(None, None, None, out_dir, false, conflict, cancelled, progress)
+    }
+
+    /// 解压全部条目，并剥掉条目路径开头的 `strip` 前缀（智能解压另建 `原名_智能解压` 目录时用）
+    pub fn extract_all_strip<F>(
+        &self,
+        out_dir: &Path,
+        strip: Option<&str>,
+        cancelled: Arc<AtomicBool>,
+        conflict: Conflict,
+        progress: F,
+    ) -> Result<Vec<String>, String>
+    where
+        F: Fn(u64, u64, Option<&str>, bool) + Send + 'static,
+    {
+        self.extract_indices(None, None, strip, out_dir, false, conflict, cancelled, progress)
     }
 
     /// 只解压指定下标的条目（保持压缩包内目录结构，写到 out_dir 下）
@@ -1547,7 +1569,7 @@ impl Archive {
             return Ok(());
         }
         let cancelled = Arc::new(AtomicBool::new(false));
-        self.extract_indices(Some(indices), None, out_dir, false, Conflict::Overwrite, cancelled, progress)
+        self.extract_indices(Some(indices), None, None, out_dir, false, Conflict::Overwrite, cancelled, progress)
             .map(|_| ())
     }
 
@@ -1566,7 +1588,27 @@ impl Archive {
         if indices.is_empty() {
             return Ok(());
         }
-        self.extract_indices(Some(indices), None, out_dir, false, conflict, cancelled, progress)
+        self.extract_indices(Some(indices), None, None, out_dir, false, conflict, cancelled, progress)
+            .map(|_| ())
+    }
+
+    /// 解压指定条目并剥掉条目路径开头的 `strip` 前缀（智能解压另建目录时用）
+    pub fn extract_selected_strip<F>(
+        &self,
+        indices: &[u32],
+        strip: Option<&str>,
+        out_dir: &Path,
+        cancelled: Arc<AtomicBool>,
+        conflict: Conflict,
+        progress: F,
+    ) -> Result<(), String>
+    where
+        F: Fn(u64, u64, Option<&str>, bool) + Send + 'static,
+    {
+        if indices.is_empty() {
+            return Ok(());
+        }
+        self.extract_indices(Some(indices), None, strip, out_dir, false, conflict, cancelled, progress)
             .map(|_| ())
     }
 
@@ -1600,7 +1642,7 @@ impl Archive {
         if indices.is_empty() {
             return Ok(());
         }
-        self.extract_indices(Some(indices), Some(names.clone()), out_dir, false, Conflict::Overwrite, cancelled, progress)
+        self.extract_indices(Some(indices), Some(names.clone()), None, out_dir, false, Conflict::Overwrite, cancelled, progress)
             .map(|_| ())
     }
 
@@ -1612,7 +1654,7 @@ impl Archive {
         let total: u64 = self.entries.iter().filter(|e| !e.is_dir).map(|e| e.size).sum();
         let items = self.entries.iter().filter(|e| !e.is_dir).count();
         let t0 = Instant::now();
-        self.extract_indices(None, None, Path::new(""), true, Conflict::Overwrite, cancelled, progress)?;
+        self.extract_indices(None, None, None, Path::new(""), true, Conflict::Overwrite, cancelled, progress)?;
         Ok(TestStats {
             items,
             bytes: total,
@@ -1624,6 +1666,7 @@ impl Archive {
         &self,
         indices: Option<&[u32]>,
         flat: Option<HashMap<u32, String>>,
+        strip: Option<&str>,
         out_dir: &Path,
         test_mode: bool,
         conflict: Conflict,
@@ -1663,6 +1706,9 @@ impl Archive {
                 entries: self.entries.clone(),
                 out_dir: out_dir.to_path_buf(),
                 flat,
+                strip: strip
+                    .map(sanitize_path)
+                    .filter(|p| !p.as_os_str().is_empty()),
                 test_mode,
                 total,
                 done: 0,
@@ -1769,7 +1815,7 @@ struct IUpdateCbVtbl {
     set_operation_result: unsafe extern "system" fn(*mut c_void, i32) -> HRESULT,
 }
 
-type CompressFn = Box<dyn Fn(u64, u64, Option<&str>, u64, bool) + Send>;
+type CompressFn = Box<dyn Fn(u64, u64, Option<&str>, u64, u64, bool) + Send>;
 
 
 struct CompressInner {
@@ -1800,11 +1846,10 @@ impl CompressInner {
             .cb_done
             .max(self.done + self.cur_read)
             .min(self.total.max(1));
-        let cur = self
-            .cur_index
-            .and_then(|i| self.items.get(i as usize))
-            .map(|e| e.rel.clone());
-        p(done, self.total, cur.as_deref(), self.out_bytes, force);
+        let cur_item = self.cur_index.and_then(|i| self.items.get(i as usize));
+        let cur = cur_item.map(|e| e.rel.as_str());
+        let cur_size = cur_item.map(|e| e.size).unwrap_or(0);
+        p(done, self.total, cur, cur_size, self.out_bytes, force);
     }
 }
 
@@ -1815,6 +1860,8 @@ struct CompressCallback {
     /// 提供密码的对象（ICryptoGetTextPassword2），没有密码时为 null
     crypto: *mut Crypto2,
     inner: Mutex<CompressInner>,
+    /// 取消标记的独立副本：回调里不用抢 inner 锁就能立刻读到（之前 try_lock 失败会被当成「未取消」）
+    cancel_flag: Arc<AtomicBool>,
 }
 
 #[repr(C)]
@@ -1899,7 +1946,7 @@ unsafe extern "system" fn comp_in_release(this: *mut c_void) -> u32 {
 unsafe extern "system" fn comp_in_read(this: *mut c_void, data: *mut c_void, size: u32, processed: *mut u32) -> HRESULT {
     let s = &*(this as *mut CompressInStream);
     let cb = &*s.cb;
-    if cb.inner.try_lock().map(|i| i.cancelled.load(Ordering::Relaxed)).unwrap_or(false) {
+    if cb.cancel_flag.load(Ordering::Relaxed) {
         if !processed.is_null() {
             *processed = 0;
         }
@@ -1973,7 +2020,7 @@ unsafe extern "system" fn comp_out_release(this: *mut c_void) -> u32 {
 unsafe extern "system" fn comp_out_write(this: *mut c_void, data: *const c_void, size: u32, processed: *mut u32) -> HRESULT {
     let s = &*(this as *mut CompressOutStream);
     let cb = &*s.cb;
-    if cb.inner.try_lock().map(|i| i.cancelled.load(Ordering::Relaxed)).unwrap_or(false) {
+    if cb.cancel_flag.load(Ordering::Relaxed) {
         if !processed.is_null() {
             *processed = 0;
         }
@@ -2065,10 +2112,10 @@ unsafe extern "system" fn ucb_set_total(_this: *mut c_void, _total: u64) -> HRES
 }
 unsafe extern "system" fn ucb_set_completed(this: *mut c_void, complete: *const u64) -> HRESULT {
     let cb = &*(this as *mut CompressCallback);
+    if cb.cancel_flag.load(Ordering::Relaxed) {
+        return E_ABORT;
+    }
     if let Ok(mut inner) = cb.inner.try_lock() {
-        if inner.cancelled.load(Ordering::Relaxed) {
-            return E_ABORT;
-        }
         if !complete.is_null() {
             let c = *complete;
             if c > inner.cb_done {
@@ -2148,6 +2195,9 @@ unsafe extern "system" fn ucb_get_stream(
 ) -> HRESULT {
     *out_stream = std::ptr::null_mut();
     let cb = &*(this as *mut CompressCallback);
+    if cb.cancel_flag.load(Ordering::Relaxed) {
+        return E_ABORT;
+    }
     let mut inner = cb.inner.lock().unwrap_or_else(|e| e.into_inner());
     if inner.cancelled.load(Ordering::Relaxed) {
         return E_ABORT;
@@ -2292,7 +2342,7 @@ pub struct CompressStats {
 
 /// 压缩输出先写到同目录隐藏临时文件（保留原扩展名，7z.dll 的 zip 处理器依赖扩展名），
 /// 完成后再原子改名到目标路径，避免压缩过程中出现可被外部打开的残缺压缩包。
-fn compress_tmp_path(out_path: &Path) -> PathBuf {
+pub fn compress_tmp_path(out_path: &Path) -> PathBuf {
     let name = out_path
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
@@ -2305,15 +2355,48 @@ fn compress_tmp_path(out_path: &Path) -> PathBuf {
     }
 }
 
+/// 清掉隐藏属性并删除半成品文件；文件句柄仍被压缩线程持有（以 FILE_SHARE_DELETE 打开）时
+/// Windows 会立刻把文件名从目录里摘掉（delete-pending），压缩线程随后自己关闭句柄即彻底释放。
+pub fn try_remove_file(p: &Path) -> bool {
+    if p.as_os_str().is_empty() {
+        return true;
+    }
+    if !p.exists() {
+        return true;
+    }
+    #[cfg(windows)]
+    unsafe {
+        use std::os::windows::ffi::OsStrExt;
+        let w: Vec<u16> = p.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        SetFileAttributesW(w.as_ptr(), 0x80);
+    }
+    fs::remove_file(p).is_ok() || !p.exists()
+}
+
+/// 删除失败时短暂重试（例如压缩线程刚好在收尾释放句柄）
+pub fn force_remove_file(p: &Path) {
+    for _ in 0..40 {
+        if try_remove_file(p) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 #[cfg(windows)]
 fn create_hidden_out(p: &Path) -> std::io::Result<File> {
     use std::os::windows::fs::OpenOptionsExt;
     const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+    // 允许其他句柄在文件仍被写入时删除它（取消时立即摘掉目录项，不留半成品）
+    const FILE_SHARE_READ: u32 = 0x1;
+    const FILE_SHARE_WRITE: u32 = 0x2;
+    const FILE_SHARE_DELETE: u32 = 0x4;
     std::fs::OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
         .custom_flags(FILE_ATTRIBUTE_HIDDEN)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
         .open(p)
 }
 
@@ -2344,7 +2427,7 @@ fn split_to_volumes(src: &Path, out_path: &Path, vol_size: u64) -> Result<PathBu
     for i in 1..=999u32 {
         let p = volume_member(out_path, i);
         if p.exists() {
-            let _ = fs::remove_file(&p);
+            let _ = try_remove_file(&p);
         } else if i > 1 {
             break;
         }
@@ -2379,7 +2462,7 @@ fn split_to_volumes(src: &Path, out_path: &Path, vol_size: u64) -> Result<PathBu
     if res.is_err() {
         for i in 1..999u32 {
             let p = volume_member(out_path, i);
-            if p.exists() { let _ = fs::remove_file(&p); }
+            if p.exists() { let _ = try_remove_file(&p); }
         }
     }
     res
@@ -2396,7 +2479,7 @@ pub fn compress<F>(
     progress: F,
 ) -> Result<CompressStats, String>
 where
-    F: Fn(u64, u64, Option<&str>, u64, bool) + Send + 'static,
+    F: Fn(u64, u64, Option<&str>, u64, u64, bool) + Send + 'static,
 {
     let dll = dll_handle()?;
     let _ = dll;
@@ -2431,6 +2514,16 @@ where
                     vals.push(PropVariant { vt: VT_BOOL, r1: 0, r2: 0, r3: 0, data: 0xFFFF, pad: 0 });
                 }
             }
+            // 7z.dll 默认按 CPU 核数开 LZMA2 工作线程：16 核机器实测压缩 5.5GB 字体时
+            // 私有内存飙到 ~5GB（低内存机器会卡顿），且进度台阶被拉长到 ~1GB 一档。
+            // 限制到 8 线程后内存减半，压缩速度基本不变（446MB 字体实测 85.5s vs 88.8s）。
+            if format_id == 7 {
+                let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0);
+                if cores > 8 {
+                    name_bufs.push(wide16("mt"));
+                    vals.push(PropVariant { vt: VT_UI4, r1: 0, r2: 0, r3: 0, data: 8, pad: 0 });
+                }
+            }
             let names: Vec<*const u16> = name_bufs.iter().map(|b| b.as_ptr()).collect();
             let sp = vtbl::<ISetPropsVtbl>(props);
             let _ = (sp.set_properties)(props, names.as_ptr(), vals.as_ptr(), vals.len() as u32);
@@ -2449,13 +2542,14 @@ where
         }
     }
     let tmp_path = compress_tmp_path(out_path);
-    let _ = fs::remove_file(&tmp_path);
+    let _ = try_remove_file(&tmp_path);
     let out_file = create_hidden_out(&tmp_path).map_err(|e| format!("无法创建输出文件：{}", e))?;
 
     let cb_ptr = Box::into_raw(Box::new(CompressCallback {
         vtbl: &UPDATE_CB_VTBL,
         refs: AtomicU32::new(1),
         crypto: new_crypto2(password),
+        cancel_flag: cancelled.clone(),
         inner: Mutex::new(CompressInner {
             items: items.clone(),
             total,
@@ -2508,7 +2602,7 @@ where
 
     if hr == E_ABORT || cancelled.load(Ordering::Relaxed) {
         drop(inner);
-        let _ = fs::remove_file(&tmp_path);
+        force_remove_file(&tmp_path);
         return Err("已取消".into());
     }
     if hr < 0 || !inner.errors.is_empty() {
@@ -2522,7 +2616,7 @@ where
             msg.push('…');
         }
         drop(inner);
-        let _ = fs::remove_file(&tmp_path);
+        force_remove_file(&tmp_path);
         return Err(msg);
     }
     drop(inner);
@@ -2532,11 +2626,11 @@ where
         let first = match split_to_volumes(&tmp_path, out_path, vol_size) {
             Ok(p) => p,
             Err(e) => {
-                let _ = fs::remove_file(&tmp_path);
+                force_remove_file(&tmp_path);
                 return Err(e);
             }
         };
-        let _ = fs::remove_file(&tmp_path);
+        force_remove_file(&tmp_path);
         return Ok(CompressStats {
             out_path: first.to_string_lossy().to_string(),
             out_size: full_size,
@@ -2546,10 +2640,10 @@ where
     }
     if fs::rename(&tmp_path, out_path).is_err() {
         if let Err(e) = fs::copy(&tmp_path, out_path) {
-            let _ = fs::remove_file(&tmp_path);
+            force_remove_file(&tmp_path);
             return Err(format!("无法写入输出文件：{}", e));
         }
-        let _ = fs::remove_file(&tmp_path);
+        force_remove_file(&tmp_path);
     }
     clear_hidden(out_path);
     let out_size = fs::metadata(out_path).map(|m| m.len()).unwrap_or(0);
@@ -2614,7 +2708,7 @@ impl UpdateInner {
                 UItem::Renamed { path, .. } => Some(path.clone()),
                 _ => None,
             });
-        p(done, self.total, cur.as_deref(), self.out_bytes, force);
+        p(done, self.total, cur.as_deref(), 0, self.out_bytes, force);
     }
 }
 
@@ -2624,6 +2718,8 @@ struct UpdateCallback {
     refs: AtomicU32,
     crypto: *mut Crypto2,
     inner: Mutex<UpdateInner>,
+    /// 取消标记的独立副本：回调里无需抢锁即可读到
+    cancel_flag: Arc<AtomicBool>,
 }
 
 #[repr(C)]
@@ -2708,10 +2804,10 @@ unsafe extern "system" fn ucb2_set_total(_this: *mut c_void, _total: u64) -> HRE
 }
 unsafe extern "system" fn ucb2_set_completed(this: *mut c_void, complete: *const u64) -> HRESULT {
     let cb = &*(this as *mut UpdateCallback);
+    if cb.cancel_flag.load(Ordering::Relaxed) {
+        return E_ABORT;
+    }
     if let Ok(mut inner) = cb.inner.try_lock() {
-        if inner.cancelled.load(Ordering::Relaxed) {
-            return E_ABORT;
-        }
         if !complete.is_null() {
             let c = *complete;
             if c > inner.cb_done {
@@ -2849,6 +2945,9 @@ unsafe extern "system" fn ucb2_get_stream(
 ) -> HRESULT {
     *out_stream = std::ptr::null_mut();
     let cb = &*(this as *mut UpdateCallback);
+    if cb.cancel_flag.load(Ordering::Relaxed) {
+        return E_ABORT;
+    }
     let mut inner = cb.inner.lock().unwrap_or_else(|e| e.into_inner());
     if inner.cancelled.load(Ordering::Relaxed) {
         return E_ABORT;
@@ -2946,7 +3045,7 @@ unsafe extern "system" fn uin_release(this: *mut c_void) -> u32 {
 unsafe extern "system" fn uin_read(this: *mut c_void, data: *mut c_void, size: u32, processed: *mut u32) -> HRESULT {
     let s = &*(this as *mut UpdateInStream);
     let cb = &*s.cb;
-    if cb.inner.try_lock().map(|i| i.cancelled.load(Ordering::Relaxed)).unwrap_or(false) {
+    if cb.cancel_flag.load(Ordering::Relaxed) {
         if !processed.is_null() {
             *processed = 0;
         }
@@ -3020,7 +3119,7 @@ unsafe extern "system" fn uout_release(this: *mut c_void) -> u32 {
 unsafe extern "system" fn uout_write(this: *mut c_void, data: *const c_void, size: u32, processed: *mut u32) -> HRESULT {
     let s = &*(this as *mut UpdateOutStream);
     let cb = &*s.cb;
-    if cb.inner.try_lock().map(|i| i.cancelled.load(Ordering::Relaxed)).unwrap_or(false) {
+    if cb.cancel_flag.load(Ordering::Relaxed) {
         if !processed.is_null() {
             *processed = 0;
         }
@@ -3087,7 +3186,7 @@ impl Archive {
         progress: F,
     ) -> Result<(), String>
     where
-        F: Fn(u64, u64, Option<&str>, u64, bool) + Send + 'static,
+        F: Fn(u64, u64, Option<&str>, u64, u64, bool) + Send + 'static,
     {
         self.update_ext(add, &[], remove, &[], out_path, cancelled, progress)
     }
@@ -3106,7 +3205,7 @@ impl Archive {
         progress: F,
     ) -> Result<(), String>
     where
-        F: Fn(u64, u64, Option<&str>, u64, bool) + Send + 'static,
+        F: Fn(u64, u64, Option<&str>, u64, u64, bool) + Send + 'static,
     {
         if self.entries.iter().any(|e| e.encrypted) && self.password.is_none() {
             return Err("该压缩包已加密，请先输入密码".into());
@@ -3121,6 +3220,7 @@ impl Archive {
             {
                 self.extract_indices(
                     Some(&[first.index]),
+                    None,
                     None,
                     Path::new(""),
                     true,
@@ -3245,6 +3345,7 @@ impl Archive {
             vtbl: &UPDATE2_CB_VTBL,
             refs: AtomicU32::new(1),
             crypto: new_crypto2(self.password.as_deref()),
+            cancel_flag: cancelled.clone(),
             inner: Mutex::new(UpdateInner {
                 items: items.clone(),
                 total,
@@ -3337,7 +3438,7 @@ mod tests {
             None,
             0,
             Arc::new(AtomicBool::new(false)),
-            |_, _, _, _, _| {},
+            |_, _, _, _, _, _| {},
         )
         .unwrap();
         let ar = open(&zip).unwrap();
@@ -3396,7 +3497,7 @@ mod tests {
             let out = root.join(format!("out/archive.{}", ext));
             let _ = fs::create_dir_all(out.parent().unwrap());
             let vol = 30_000u64;
-            let stats = compress(&sources, &out, fmt, 0, None, vol, Arc::new(AtomicBool::new(false)), |_, _, _, _, _| {})
+            let stats = compress(&sources, &out, fmt, 0, None, vol, Arc::new(AtomicBool::new(false)), |_, _, _, _, _, _| {})
                 .unwrap_or_else(|e| panic!("split compress {}: {}", ext, e));
             let first = out.with_file_name(format!("archive.{}.001", ext));
             assert!(first.exists(), "first volume missing for {}", ext);
@@ -3475,7 +3576,7 @@ mod tests {
                 Some("secret123"),
                 0,
                 Arc::new(AtomicBool::new(false)),
-                |_, _, _, _, _| {},
+                |_, _, _, _, _, _| {},
             )
             .unwrap_or_else(|e| panic!("compress pw {}: {}", ext, e));
             assert!(r.out_size > 0);
@@ -3524,7 +3625,7 @@ mod tests {
                 &["dir".to_string()],
                 &tmp,
                 Arc::new(AtomicBool::new(false)),
-                |_, _, _, _, _| {},
+                |_, _, _, _, _, _| {},
             )
             .unwrap_or_else(|e| panic!("update {}: {}", ext, e));
             drop(ar);
@@ -3561,7 +3662,7 @@ mod tests {
             let cancel = Arc::new(AtomicBool::new(false));
             let last_done = Arc::new(std::sync::atomic::AtomicU64::new(0));
             let ld = last_done.clone();
-            let r = compress(&[src_dir.clone()], &out, fmt, 5, None, 0, cancel, move |d, _t, _c, _o, _f| {
+            let r = compress(&[src_dir.clone()], &out, fmt, 5, None, 0, cancel, move |d, _t, _c, _s, _o, _f| {
                 ld.store(d, Ordering::Relaxed);
             })
             .unwrap_or_else(|e| panic!("compress {} failed: {}", ext, e));
@@ -3579,5 +3680,38 @@ mod tests {
             assert_eq!(fs::read_to_string(&got).unwrap().trim(), "hello bunny");
             assert!(ex.join("testdata/素材/视频/切片/直播切片_01.mp4").exists());
         }
+    }
+
+    #[test]
+    fn extract_strip_root_prefix() {
+        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../_tmp"));
+        let src = root.join("strip_src");
+        let _ = fs::remove_dir_all(&src);
+        fs::create_dir_all(src.join("素材/100克")).unwrap();
+        fs::write(src.join("素材/b.txt"), "hello strip").unwrap();
+        fs::write(src.join("素材/100克/a.jpg"), vec![3u8; 20_000]).unwrap();
+        let out = root.join("out/strip.7z");
+        let _ = fs::remove_file(&out);
+        compress(&[src.join("素材")], &out, 7, 5, None, 0, Arc::new(AtomicBool::new(false)), |_, _, _, _, _, _| {}).unwrap();
+        let ar = open(&out).unwrap();
+        let names: Vec<&str> = ar.entries.iter().map(|e| e.path.as_str()).collect();
+        assert!(names.iter().any(|n| n.ends_with("素材/b.txt")), "entries: {:?}", names);
+
+        // 剥掉根文件夹名：内容直接落在 out_dir 下，不再多套一层「素材」
+        let d1 = root.join("out/strip_flat");
+        let _ = fs::remove_dir_all(&d1);
+        ar.extract_all_strip(&d1, Some("素材"), Arc::new(AtomicBool::new(false)), Conflict::Overwrite, |_, _, _, _| {})
+            .unwrap();
+        assert_eq!(fs::read_to_string(d1.join("b.txt")).unwrap(), "hello strip");
+        assert!(d1.join("100克/a.jpg").exists());
+        assert!(!d1.join("素材").exists(), "root folder should have been stripped");
+
+        // 不剥：保留原根文件夹
+        let d2 = root.join("out/strip_keep");
+        let _ = fs::remove_dir_all(&d2);
+        ar.extract_all_strip(&d2, None, Arc::new(AtomicBool::new(false)), Conflict::Overwrite, |_, _, _, _| {})
+            .unwrap();
+        assert_eq!(fs::read_to_string(d2.join("素材/b.txt")).unwrap(), "hello strip");
+        let _ = fs::remove_dir_all(&src);
     }
 }
