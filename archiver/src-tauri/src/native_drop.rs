@@ -49,6 +49,14 @@ use windows::Win32::{
     },
 };
 
+/// 正在从本程序向外拖出文件（dragout.rs）：此期间本窗口自己的 IDropTarget 必须拒收，
+/// 否则拖回压缩包窗口会误触发「拖入打开」逻辑、并把拖放效果变成 COPY 造成回灌。
+static DRAGOUT_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+pub fn set_dragout_active(on: bool) {
+    DRAGOUT_ACTIVE.store(on, Ordering::SeqCst);
+}
+
 thread_local! {
     static ROOT_HWND: Cell<Option<HWND>> = const { Cell::new(None) };
     static IN_WALK: Cell<bool> = const { Cell::new(false) };
@@ -159,6 +167,9 @@ impl IDropTarget_Impl for NativeDropTarget_Impl {
     ) -> windows::core::Result<()> {
         self.valid.store(false, Ordering::Relaxed);
         unsafe { *pdwEffect = DROPEFFECT_NONE };
+        if DRAGOUT_ACTIVE.load(Ordering::Relaxed) {
+            return Ok(());
+        }
         let mut paths: Vec<String> = Vec::new();
         let ok = unsafe { read_paths(pDataObj, false, |p| paths.push(p.to_string_lossy().into_owned())) };
         if !ok || paths.is_empty() {
@@ -179,7 +190,7 @@ impl IDropTarget_Impl for NativeDropTarget_Impl {
         pt: &POINTL,
         pdwEffect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
-        if self.valid.load(Ordering::Relaxed) {
+        if self.valid.load(Ordering::Relaxed) && !DRAGOUT_ACTIVE.load(Ordering::Relaxed) {
             emit_for_main("tauri://drag-over", DragPayload { paths: None, position: self.pos(pt) });
             unsafe { *pdwEffect = DROPEFFECT_COPY };
         } else {
@@ -189,7 +200,7 @@ impl IDropTarget_Impl for NativeDropTarget_Impl {
     }
 
     fn DragLeave(&self) -> windows::core::Result<()> {
-        if self.valid.swap(false, Ordering::Relaxed) {
+        if self.valid.swap(false, Ordering::Relaxed) && !DRAGOUT_ACTIVE.load(Ordering::Relaxed) {
             emit_for_main("tauri://drag-leave", ());
         }
         Ok(())
@@ -203,7 +214,7 @@ impl IDropTarget_Impl for NativeDropTarget_Impl {
         pdwEffect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
         let was_valid = self.valid.swap(false, Ordering::Relaxed);
-        if was_valid {
+        if was_valid && !DRAGOUT_ACTIVE.load(Ordering::Relaxed) {
             let mut paths: Vec<String> = Vec::new();
             let _ = unsafe {
                 read_paths(pDataObj, true, |p| paths.push(p.to_string_lossy().into_owned()))

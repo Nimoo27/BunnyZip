@@ -1532,6 +1532,21 @@ impl Archive {
         self.password = password.filter(|s| !s.is_empty());
     }
 
+    /// 用最小加密条目试解一次（test_mode，不写盘）验证当前密码是否正确
+    fn verify_password_entry(&self, idx: u32) -> Result<(), String> {
+        self.extract_indices(
+            Some(&[idx]),
+            None,
+            None,
+            Path::new(""),
+            true,
+            Conflict::Overwrite,
+            Arc::new(AtomicBool::new(false)),
+            |_, _, _, _| {},
+        )
+        .map(|_| ())
+    }
+
     pub fn extract_all<F>(
         &self,
         out_dir: &Path,
@@ -1691,6 +1706,29 @@ impl Archive {
                 .sum(),
         };
         if !test_mode {
+            // 加密条目：先确认密码可用，再建目录/写文件。
+            // 否则无密码或密码错误时 7z 会逐条跳过，留下满目录 0 字节空壳，进度还会被“跳过”的字节顶到 99% 假完成。
+            let enc_first = match indices {
+                Some(list) => list
+                    .iter()
+                    .filter_map(|&i| self.entries.get(i as usize))
+                    .filter(|e| e.encrypted && !e.is_dir)
+                    .min_by_key(|e| e.size)
+                    .map(|e| e.index),
+                None => self
+                    .entries
+                    .iter()
+                    .filter(|e| e.encrypted && !e.is_dir)
+                    .min_by_key(|e| e.size)
+                    .map(|e| e.index),
+            };
+            if let Some(idx) = enc_first {
+                if self.password.is_none() {
+                    return Err("该压缩包已加密，请输入密码".into());
+                }
+                // 取最小的加密条目试解一次（test_mode 不写盘）校验密码
+                self.verify_password_entry(idx)?;
+            }
             fs::create_dir_all(out_dir).map_err(|e| format!("无法创建目标文件夹：{}", e))?;
         }
 

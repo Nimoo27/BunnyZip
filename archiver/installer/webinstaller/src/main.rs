@@ -614,7 +614,10 @@ fn run_selftest(dir: &Path) {
         ("shell/AppxManifest.xml", "shell/AppxManifest.xml"),
         ("shell/install.ps1", "shell/install.ps1"),
         ("shell/uninstall.ps1", "shell/uninstall.ps1"),
-        ("shell/Assets/logo.png", "shell/Assets/logo.png"),
+        ("shell/Assets/StoreLogo.png", "shell/Assets/StoreLogo.png"),
+        ("shell/Assets/Square44x44Logo.png", "shell/Assets/Square44x44Logo.png"),
+        ("shell/Assets/Square44x44Logo.targetsize-16.png", "shell/Assets/Square44x44Logo.targetsize-16.png"),
+        ("shell/Assets/Square150x150Logo.png", "shell/Assets/Square150x150Logo.png"),
         ("icons/zip.ico", "icons/zip.ico"),
         ("icons/generic.ico", "icons/generic.ico"),
     ];

@@ -337,3 +337,177 @@ cargo test --release --bin bunnyzip update::tests::compares_versions
 - **版本与打包**：1.3.9-beta → 1.3.10-beta（Cargo / Cargo.lock / tauri.conf / `APP_VERSION` / nsi / iss（`VersionInfoVersion=1.3.10.0`）/ webinstaller / 安装界面预览稿 / docs 官网 / README / `tools/update_manifest.py` 示例）；`bake_ui.py` 重烘 `u_*.png`（欢迎页显示 `1.3.10-beta`）；`cargo build --release --features custom-protocol` → `BunnyZip/BunnyZip.exe` 50,624,000 B（sha256 559b0bfa…，FileVersion/ProductVersion 均 `1.3.10-beta`）；ISCC → `BunnyZip/BunnyZip-Setup-1.3.10-beta.exe` 30,732,633 B（sha256 7603a8fa…，VersionInfo 1.3.10.0）；旧 `BunnyZip-Setup-1.3.9-beta.exe` 备份至 `_tmp/archive/old_installers/`；`docs/update/latest.json` 由 `tools/update_manifest.py 1.3.10-beta …` 生成。
 - **验证（隔离实例）**：`probe_unified.py` 视图→状态栏、更多→选择全部（0→41）、查看→文件类型列开关均通过；`probe_fix2.py` 毛玻璃开关、按钮停留不收起/移开收起通过；`probe_assoc_update.py` 关联弹窗不被更新提示顶掉通过。
 - **未做**：F9 调参台（`menulab.html`）与相关调试代码仍在构建内（对宿主菜单已不起作用），待后续清理。
+
+
+## 1.3.10-beta 窗口/弹窗/菜单“出现即完整”（本地打包，未推 Git）
+
+- **现象**：打开主窗、设置等弹窗、右键/下拉菜单时“跳一下”，先露空白/透明框再蹦出内容，偶发重排。
+- **根因**：
+  1. `ShowWindow` 后 WebView2/Chromium 要 30~250ms 才出第一帧；隐藏窗口、DWM cloak、`WS_EX_LAYERED alpha=0` 都会被 Chromium 当成“被遮挡”而不绘制（试过并放弃）；`WS_EX_LAYERED alpha=1` 虽能绘制但只影响系统亚克力底、不影响 WebView2 画面（藏不住内容）；tao 的 `show()` 会把 `GWL_EXSTYLE` 写回缓存值抹掉 `WS_EX_LAYERED`。
+  2. 网页字体（HarmonyOS Sans）`font-display: swap`：首帧用回退字体，字体加载完再重排 → 位置跳变。
+  3. 弹窗/菜单旧窗口直接改尺寸位置、`dlgFit` 用 rAF（隐藏窗口 rAF 不触发）、桥接 `invoke` 乱序。
+- **方案（离屏预渲染）**：
+  - 新增 `park_window_offscreen/unpark_window`：窗口先停在“当前显示器外侧紧邻位置”（不跨屏，避免 DPI 变化重排），以正常可见状态让 WebView2 画完首帧，前端回报 `window_painted` 后再一次性挪回目标位置；主窗由 `main_ready` 触发，弹窗创建即 `dialog_presence_show` 离屏预热、排版完成（`dialog_ready`/`dialog_resize`）后 `dialog_show_now` 挪回，菜单宿主在 `menu_pop_rendered` + `window_painted` 后挪回。
+  - 亚克力（WCA）在窗口显示后约 240ms 才真正生效：主窗/弹窗挪回前至少等 240ms（`SHOWN_AT`），避免“先透明透出主窗再磨砂”。
+  - 前端：`document.fonts.ready` 后再回报；主窗等 FCP（PerformanceObserver）+ rAF×2；`dlgFit` 去 rAF；桥接 `inv` 串行化；`refresh` 补传 `glass`。
+  - 弹窗窗口复用分支：`dialog_open` 先隐藏并清 `dlg_revealed/parked_pos`，`place_dialog_window` 对已停靠窗口只改目标位置（`retarget_parked`），不提前挪回屏幕。
+- **验证**：隔离实例逐帧抓屏 `_tmp/probe_timeline.py`/`probe_main3.py`/`probe_dlg3.py`：主窗首帧即完整界面（含亚克力）；弹窗首帧内容/布局/磨砂齐全（点击→出现约 0.45s）；菜单首帧内容完整（亚克力最多晚 1 帧 ~18ms）。回归：`probe_unified.py`、`probe_realclick2.py`、`probe_fix2.py`、`probe_assoc_update.py` 全过。
+- **产物**：`cargo build --release --features custom-protocol` → `BunnyZip/BunnyZip.exe` 50,750,464 B（sha256 604d5600…）；`ISCC.exe BunnyZipInno.iss` → `BunnyZip/BunnyZip-Setup-1.3.10-beta.exe` 30,756,775 B（sha256 62596143…）；旧包备份 `_tmp/archive/old_installers/BunnyZip-Setup-1.3.10-beta-20261228-1802.exe`。未 commit / push。
+- **已知待办**：空闲内存偏高（约 650MB：启动即预建 2 个隐藏菜单宿主 WebView2，可改懒创建省 150~250MB）；F9 调参台等调试代码仍在内。
+
+
+## 开发者模式（原 F9 磨砂实时调参）· 覆盖全部窗口 · 关闭修复 · 发布包剔除（2026-12-29）
+
+- **改名**：F9 调参台对外统一叫「开发者模式」：页面/window 标题、面板标题栏、更多菜单入口（`开发者模式… F9`）；内部窗口 label / 命令名仍保留 `menulab` / `menu_lab_*`，已有本地调参数据（localStorage）不丢。
+- **目标窗口列表覆盖大窗 + 小窗**（`main.rs: menu_lab_windows`）：固定列出 `main 主窗口`、`dlg 弹窗（设置/提示等）`、`dlg-sub 二级弹窗（文件关联等）`、`progress 进度小窗（progress-N）`、`menupop 菜单小窗1（主菜单/右键）`、`menupop2 菜单小窗2（子菜单）`，并附带 `exists / visible` 状态（未打开/待弹出/未打开）；`menu_lab_focus_window` 返回是否成功（菜单小窗只做弹出宿主、不参与置前；`progress` 解析到第一扇进度窗）。
+- **各小窗接入调参**：`progress.html`、`menupop.html` 增加开发者模式接收端（受 `devmode_enabled` 门控）：
+  - 进度小窗：单独选中 `progress` 时把磨砂参数套到 `.prog-card`（背景/模糊/饱和/边框/圆角/阴影），不跟随“全部窗口”联动，避免旧保存值改动默认外观；
+  - 菜单小窗：单独选中 `menupop/menupop2` 时把参数套到 `#hostframe`（底色叠加/边框/圆角/阴影）；
+  - 两者都每 0.6s 回传 `probeBack`（带时间戳），面板底部实时状态框按 3.5s 超时剔除已关闭窗口并高亮 `progress-*`。
+  - ④ 窗口亚克力底色联动范围补上 `menupop/menupop2`。
+- **关闭按钮无效修复**：根因是 Tauri v2 JS `onCloseRequested` 包装在未 preventDefault 时会调用 `window.destroy()`，而 `capabilities/default.json` 只给了 `allow-close` 没给 `allow-destroy`（报 “Command plugin:window|destroy not allowed by ACL” 被静默吞掉）。已加 `core:window:allow-destroy`，关闭按钮改为 `curWin.destroy()`（失败回退 `close()`）；实测点击后窗口即销毁，Destroyed 事件照常广播 `state inactive/closeMenus`。
+- **主题跟随**：软件内切深/浅主题时（`set_window_theme` 额外 `emit_to("menulab","app-theme")`），开发者模式默认目标页签自动切到对应主题（深色/浅色参数）；打开面板时也读取 `bunnyzip.settings.v1`（含 `system` 解析）决定初始页签。
+- **发布包剔除开发者模式（源码仓库保留）**：
+  - `Cargo.toml` 新增默认特性 `devmode`（`default = ["devmode"]`），本地 `cargo build --release --features custom-protocol` 仍带开发者模式；所有开发者模式命令加 `cfg!(feature="devmode")` 守卫，新增命令 `devmode_enabled` 供前端判断。
+  - 前端：menu 入口 / 接收端用 `<!-- BZ_DEV_START -->…<!-- BZ_DEV_END -->` 包裹；`devmode_enabled=false` 时隐藏入口、不加载接收端、F9 失效。
+  - 新增 `tools/build_release.py`：把 dist 复制到临时目录（去掉 `menulab.html` 并剔除所有 `BZ_DEV` 区块），通过 `TAURI_CONFIG` 把 `frontendDist` 指到临时目录（必须是相对路径，绝对 `C:/…` 会被当成 URL scheme 导致不嵌入），以 `--no-default-features --features custom-protocol` 编译，默认复制到 `BunnyZip/BunnyZip.exe`，可加 `--inno` 直接 ISCC 打包。**以后推 GitHub Release 的包一律用此脚本构建**。
+- **验证**：`_tmp/probe_devmode.py`：入口文案/标题/页签、7 项窗口列表及状态、主题切换页签跟随、关闭按钮销毁窗口、菜单小窗置前失败提示、menupop 单独调参与清除、设置弹窗加入后实时状态出现 dlg、进度小窗单独调 `progCard` 与清除恢复；发布构建验证 `devmode_enabled=false`、菜单入口 0 个、接收端未安装、F9 无反应、`menu_lab_open_window` 返回“开发者模式未启用”。回归 `probe_unified.py`、`probe_realclick2.py`、`probe_fix2.py`、`probe_assoc_update.py` 全过。
+
+## 安装程序关闭/取消修复 · 开发者模式选窗即弹出（2026-12-29 第二轮）
+
+- **安装程序取消 / X 无效（根因 + 修复）**：
+  - 根因：Inno Setup 的 `TMainForm.Close` 只有在向导窗口 `IsWindowVisible(WizardForm.Handle) && IsWindowEnabled && CancelButton.CanFocus` 时才执行取消流程；自定义 UI 用 `WizardForm.Visible := False` + `HideWizardWindow`（ShowWindow 0）把向导藏起来了，且 Inno 在 `InitializeWizard` 之后会自己再 Show 一次（VCL 的 Visible 其实是 True，只是 Win32 隐藏着，所以脚本里再设 `Visible := True` 是空操作），因此 `WizardForm.Close` 变成静默空操作 —— 点取消 / 标题栏 X 都进不了取消流程。日志里只见 `UIFormCloseQuery page=0`，进程不退出。
+  - 修复（`BunnyZipInno.iss: CloseSetupNow`）：先 `ShowWindow(WizardForm.Handle, SW_SHOWNA)`（向导一直在屏幕外 -30000 且去掉了 `WS_EX_APPWINDOW`，不会闪出/进任务栏）再 `WizardForm.Close`，走原生取消流程（`CancelButtonClick` 里 `Confirm := False` 不弹确认框 → `TerminateApp`）；未退出则恢复隐藏。同时 `UIFormCloseQuery` 在完成页（PAGE_FINISH）改走「完成」流程（勾选时先 `RunAssocSetup` 再 `NextButton.OnClick`）。
+  - 验证 `_tmp/inno_cancel_test3.py`（`/DLOWMODE` 非提权变体，5 项）：欢迎页 X / 欢迎页取消 / 目录页取消 / 目录页 X / 完整安装后在完成页点 X，全部正常退出（exit code 2/2/2/2/0）。
+- **开发者模式：下拉框选中哪个窗口就默认弹出哪个**（`menulab.html: popupTarget`）：
+  - 切换目标时先 `closeMenus` 收起已弹出的菜单预览，再按目标弹出：`main` 聚焦主窗；`dlg` → `dialog_open(kind=settings, 900×640, label=dlg)`；`dlg-sub` → `dialog_open(kind=assoc, 680×560, label=dlg-sub, payload={title:'文件关联'})`；`progress` → 新命令 `menu_lab_demo_progress`（已有可见 progress-* 窗口则置前，否则用 `progress_open` 建一个示例压缩任务进度窗并由后台线程每 260ms 发 `compress-progress` 推进到 88% 停住；取消时回 `progress-result{ok:false,title:'已取消'}`，关闭走原有 `progress_close` 清理）；`menupop` → 主窗弹「编辑」菜单（slot 1）；`menupop2` → 主窗弹「视图」菜单并展开「列设置」子菜单（`handleAction` 新增 `menuKind: 'viewSub'`，slot 1 + slot 2）。
+  - 「把选中窗口提到前面」按钮：聚焦失败时（菜单小窗 / 窗口未打开）改为重新弹出对应窗口。
+  - 验证 `_tmp/probe_popup.py`：dlg（设置窗）、dlg-sub（文件关联窗）、progress-1（正在压缩，进度 30%+，单独调参写入 `progCard` 生效）、menupop（slot1 visible，编辑菜单）、menupop2（slot1+slot2 visible，hostframe 8px）全部通过；Tauri 宿主窗口矩形确认菜单预览窗口真实可见、不在屏幕外；回归 `probe_unified.py` 通过。
+- **产物**：`BunnyZip/BunnyZip.exe`（50,757,632 B，新开发构建）；`BunnyZip/BunnyZip-Setup-1.3.10-beta-lowtest.exe`（30,726,329 B，非提权测试包）；完整修复包 `_tmp/fixed_setup/BunnyZip-Setup-1.3.10-beta.exe`（30,726,369 B，`BunnyZip/BunnyZip-Setup-1.3.10-beta.exe` 因旧的高权限卡死安装器进程仍在运行被占用，暂不能覆盖）。未 commit / push。
+
+## 系统亚克力透明度修复（accent_flags 0x2 位锁死 alpha）· 2026-12-29 第三轮
+
+- **问题**：开发者模式里把小窗「不透明度」调到 0，观感几乎不变（浅色仍近乎纯白）。
+- **根因**：滑块管的是页面卡片 CSS 背景（实测 `#progCard` 已是 `rgba(250,250,251,0)`），其下还有整窗的系统亚克力（WCA `ACCENT_ENABLE_ACRYLICBLURBEHIND`）。`AccentPolicy.accent_flags = 2` 时系统把亚克力 tint 锁成近乎不透明的纯色：实测 `GradientColor` 的 alpha 0x00/0x33/0x66/0xCC/0xFF 完全无效（浅色恒为 ~249 白，改 RGB 只换成另一个近乎不透明的纯色）。浅色主题下进度窗内部块（`--glass-inner-bg .58` / `--glass-soft-bg .46` 等）还自带半透明白底。
+- **关键发现**：`accent_flags` 不带 `0x2`（用 0）时，`GradientColor` 的 alpha 真正生效且保留背景模糊：同一背景、白色 tint 下 alpha 0x00→0x33→0x66→0xCC→0xFF 实测像素 `(94,68,80)→(126,104,114)→(158,140,147)→(222,211,215)→(249,240,243)` 近似线性。
+- **修改**：`main.rs::apply_window_glass_to` 的 `accent_flags: 2 → 0`（并加注释）；`menulab.html` 第④区 `details` 默认展开、说明文案更新，targetHint 补充「整窗系统亚克力层在第④区调」。
+- **验证**（`_tmp/probe_acrylic.py`，进度窗挪到桌面壁纸区，浅色 `a=0`）：改前 `(234,228,230)` → 改后默认 tint `(199,181,174)`；第④区 alpha 0→0.15→0.40→0.70→1.00 实测 `(166,137,127)→(178,153,145)→(199,180,174)→(224,213,209)→(247,241,239)`；深色 `(94,74,67)` 正常。回归：`probe_unified.py`、`probe_popup.py`、`probe_devmode.py` 全过。
+- **产物**：`BunnyZip/BunnyZip.exe`（50,757,632 B）、`BunnyZip-Setup-1.3.10-beta.exe`、`BunnyZip-Setup-1.3.10-beta-lowtest.exe` 已用新构建重打。未 commit / push。
+
+## 「全部窗口（统一联动）」拖动不透明度无效修复 · 2026-12-29 第四轮
+
+- **问题**：开发者模式选「全部窗口（统一联动）」拖 ③ 磨砂参数（改用例：不透明度 0.29），任何窗口都没变化。
+- **根因**：③ 全局参数 `P`（localStorage `__bzMenuLabParamsV1`，广播 `scope:'all'`）没人消费：
+  - `progress.html` / `menupop.html` 接收端只读 `TP[label]`（`scope:'label'`），忽略 `scope:'all'`；
+  - `index.html`（主窗 / 弹窗）虽然读 `P`，但只写 `--float-glass` 与 `.menu-pop` 规则——菜单迁到独立宿主窗后主窗里的 `.menu-pop` 已被 `__host-hidden` 隐藏，且 `.window` 页面卡片层用的是固定 `--win-glass: rgba(9,10,14,.06)`，所以 ③ 对主窗/弹窗表面也不可见。
+- **修复**：
+  - `index.html` 接收端 `applyStyleOnly`：全局参数仅当 `LS_KEY` 有记录（用户调过）才生效，否则清空注入样式保持默认；生效时同时写 `--float-glass`、`--win-glass`（深/浅两套），并给非 `dlg-mode` 的 `.window` 覆盖 `backdrop-filter: blur(bl) saturate(st)`。`TP[myLabel]` 仍优先于全局。
+  - `progress.html`：有效参数 = `TP[label] || TP['progress'] || 全局P(有记录)`；`scope:'all'` 时写 `LS_KEY`；支持 `clearTargets`；`reset` 同时清 `TP_KEY` 和 `LS_KEY`。
+  - `menupop.html`：有效参数 = `TP[label] || 全局P(有记录)`；同样处理 `all/clearTargets/reset`。
+  - `menulab.html`：统一联动提示文案更新（说明管的是各窗口页面卡片层、整窗亚克力在 ④）；`targetExtra` 按窗口类型补充说明；「把此套应用到全部窗口」改为清空所有 `TP` 并广播 `clearTargets` + `scope:'all'`，让所有窗口统一跟随。
+- **验证**（`_tmp/probe_all_link.py`）：重置后主窗 `rgba(9,10,14,0.06)`/`blur(26px)`；选「全部窗口」a=0.42 → 主窗 `rgba(34,34,35,0.42)`+`blur(9px) saturate(1.3)`、进度小窗 `rgba(34,34,35,0.42)`、menupop `rgba(34,34,35,0.42) r10px`，liveBox 四窗同步；单独调 progress 0.20 只改进度窗，清除后回 0.42；单独调 main 0.15 后点「应用到全部窗口」→ 进度窗也变 0.15；重置全部回默认。回归 `probe_unified.py`/`probe_popup.py`/`probe_devmode.py`/`probe_acrylic.py` 全过。
+- **产物**：`BunnyZip/BunnyZip.exe`（50,758,656 B）、`BunnyZip-Setup-1.3.10-beta.exe`、`BunnyZip-Setup-1.3.10-beta-lowtest.exe` 重打；备份在 `_tmp/backup_globalfix/`。未 commit / push。
+
+## 「统一联动」仍无效的根因：各窗口单独设置(TP)全覆盖 · 2026-12-29 第五轮
+
+- **现场**：安装版 localStorage `__bzMenuLabTargetsV1` 已存有 `main / dlg / progress / menupop / dlg-sub` 全部窗口的单独参数（如 main a=1/bl=3、progress a=0），按「单独优先于全局」规则，选「全部窗口」拖滑块时每个窗口都用自己的 TP，全局 P 无从生效；单选窗口改的是它的 TP 所以正常。
+- **修复**（`menulab.html::persistAndBroadcast`）：`editTarget==='all'` 时拖任意滑块先清空 `TP`（写空 `__bzMenuLabTargetsV1`，有覆盖时广播 `scope:'clearTargets'`），再广播 `scope:'all'`；有覆盖时提示「已清除 N 个窗口的单独设置，全部窗口统一跟随当前参数」。`renderTargetHint` 在统一联动下若检测到 TP 会提示当前有 N 个窗口单独设置过、拖滑块会清除它们。
+- **验证**（`_tmp/probe_all_override.py`，预置与用户一致的 4~5 份 TP 覆盖）：选 progress 时按 TP 显示 a=0；切「全部窗口」提示「当前有 4 个窗口单独设置过参数」；拖 a=0.37 后主窗/进度窗/菜单宿主窗全部 `rgba(34,34,35,0.37)`、`TP={}`、提示已清除 4 个；`probe_all_link.py` 回归全过。
+- **产物**：`BunnyZip/BunnyZip.exe`、正式/ lowtest 安装包重打（10:47）。未 commit / push。
+
+## 纯亚克力外壳（主窗/进度窗）+ 开发者模式第⑤区「内部层」参数化 · 2026-12-29 第六轮
+
+- **删掉外层（外壳）那层 UI 底色**：
+  - 主窗 `index.html`：`--win-glass` 深/浅都改为 `rgba(0,0,0,0)`，`.window` 去掉 `backdrop-filter: blur(26px) saturate(155%)`（透明窗里采不到桌面，只多一个合成层）。`.window` 仍保留 `background: var(--win-glass, var(--win))`，第③区对主窗的外壳覆盖仍可用。
+  - 进度小窗 `progress.html` 上一轮已做：`--glass-bg: 0`、`.prog-card` 无 backdrop-filter；内部白底（主框 .58 / 文件行 .46 / 按钮白底）保留。
+  - 内部白底块保留，层次不变；只是不再有“整窗一层白 + 内部再叠白”的双层叠加。
+- **第⑤区「内部层」滑块**（`menulab.html` 新卡片，导出重置改为⑥）：按当前页签（深/浅）与①所选窗口生效，**系数 1.0 = 原始外观，0 = 全透明，>1 更实**（0~1.5；文字对比 0~1，0=原样，向纯黑/浅或纯白/深混合最多 50%）：
+  - `ic` 内块白底：主窗 `--panel` / `--pop`；进度窗 `--glass-inner-bg`；菜单窗同主窗。
+  - `is` 次级块：主窗 `--panel-2` / `--sidebar` / `--win` / `#settingsOverlay .set-side`；进度窗 `--glass-soft-bg`。
+  - `ib` 按钮/输入：主窗 `--hover` / `--tb-hover-bg`、浅色 `.btn` 白底（ib≠1 才注入）；进度窗 `--glass-btn-bg` / `--glass-btn-hover` / `--glass-hover`；菜单窗 `--hover`。
+  - `it` 文字对比：覆盖 `--text / --text-2 / --text-3`。
+  - 存储 `__bzMenuLabLayersV1` = `{ all: {dark,light}, t: {label: {dark,light}} }`；广播 `kind:'layers'`（scope all/label/clearTargets/remove）；与③区参数并行：选「全部窗口」拖动会清各窗口层单独设置（提示）；「取消此窗单独设置」「应用到全部窗口」「全部恢复默认」同步处理两层；接收端 `index.html / progress.html / menupop.html` 各自注入 `#__bzLayerStyle`（在 `BZ_DEV` 块内，发布剥离）。
+  - 有效性：`index.html` 主题深色 `--text-2/3` 实际被设计稿覆盖为 `#c7cdd7/#a1a9b5`，层基准表按实际值。
+- **验证**（`_tmp/probe_layers.py`）：默认主窗 `.window` = `rgba(0,0,0,0)` 且 `bf=none`；主窗 ic=.4 → `.main` rgba(255,255,255,.22)、is=.5 → `.sidebar` alpha .18、ib=.5 → `--hover` alpha .028、it=.8 → `--text` rgb(13,14,17)；进度窗 ic=.5/is=.25/ib=.5 → 主框 alpha .29 / 文件行 .114 / 按钮 .26；设置窗 set-side is=.3 → alpha .054；菜单窗 --hover/--text 生效；「全部窗口」ic=.7 清掉 4 个覆盖 → 主窗 .384 / 进度 .408；重置全部回默认且 `#__bzLayerStyle` 清空。回归：`probe_unified.py`、`probe_popup.py`、`probe_devmode.py`、`probe_acrylic.py`、`probe_all_link.py`、`probe_all_override.py` 全过；`tools/build_release.py --no-copy` 剥离 4 处 BZ_DEV 区块正常。
+- **产物**：`BunnyZip/BunnyZip.exe`（50,762,752 B，含开发者模式）、`BunnyZip-Setup-1.3.10-beta.exe`、`BunnyZip-Setup-1.3.10-beta-lowtest.exe` 重打（11:16）；改动备份 `_tmp/backup_layers/`。未 commit / push。
+
+## 弹出菜单小窗发灰修复 + 固化「当前设计」为默认外观 · 2026-12-29 第七轮
+
+- **弹出菜单发灰（根因 + 修复）**：
+  - 现象：主菜单 / 右键菜单 / 子菜单弹出来整体发灰，深色主题下菜单文字像被蒙了一层灰（几乎看不清），浅色主题下底色灰白、文字发虚。
+  - 根因：`menupop.html` 的开发者模式接收端 `apply()` 把 ③ 区参数（底色叠加坡度）写到了 `#hostframe` 上，而 `#hostframe` 原本是 `z-index:2` 盖在 `#hostroot`(z-index:1) 的菜单内容**上方**。用户已在开发者模式里存了全局参数（如深色 a=0.93），这层半透明蒙版直接盖住整份菜单 → 文字、底色一起被冲淡发灰。
+  - 修复：`menupop.html` 的 `#hostframe` 改为 `z-index:0`（垫在菜单内容下面，只当“底板”）。底板本身也换成固化设计值（见下），去掉旧的 `border-radius:8px` / `--win-border` 默认；因为没加 `backdrop-filter`、`overflow:hidden` 等，圆角/阴影/边框表现不受影响。
+  - 验证 `_tmp/probe_popup_gray.py`：默认（无参数）清空存储 → 菜单 crisp；种入全局/单独参数 → `#hostframe` 背景写上了但 `zIndex=0`，`miColor` 保持 `rgb(236,238,242)`（深）`/ rgb(21,23,28)`（浅），截图 `_tmp/diag_popup/*.png` 文字清晰不发灰。
+- **固化设计为默认外观（按用户 2026-12-29 11:3x 在已安装版开发者模式里调定的参数，从 WebView2 localStorage 读出）**：
+  - 全局（菜单小窗 menupop / menupop2 用）：深 `rgba(34,34,35,.93)` + `blur(23.5px) saturate(130%)`，浅 `rgba(250,250,250,.35)` + `blur(6px) saturate(130%)`，`border transparent`、`border-radius 10px`、`shadow(sh=1)`。
+  - 按窗口 ③ 覆盖：`main` 深 a=.73 / 浅 a=.28；`dlg` 深 .40 / 浅 0；`dlg-sub` 深 .31 / 浅 .11；`progress` 深 .10 / 浅 .24（颜色/模糊/圆角其余同全局）。⑤ 内部层与 ④ 整窗亚克力用户没改，保持默认（ic/is/ib=1, it=0；WG 关）。
+  - `index.html`：`<html data-win="main|dlg|dlg-sub">`（body 顶部脚本按 Tauri 窗口 label 写，拿不到时按 `?dlg=` 兜底为 dlg / main）；`html[data-theme][data-win=...]` 覆盖 `--win-glass` 与 `--float-glass`；`.window` 非 dlg-mode 加 `backdrop-filter: blur(23.5px/6px) saturate(130%)`；`.menu-pop/.more-menu/.ctx/.pv-select-pop` 的深色模糊 9px→23.5px（浅色 6px 不变）。
+  - `progress.html`：`--glass-bg` 深 `rgba(34,34,35,.10)` / 浅 `rgba(250,250,250,.24)`；新增 `--glass-blur` 深 23.5px / 浅 6px；`--glass-border` 改透明；`--glass-shadow` 改为 sh=1 阴影；`.prog-card` 加 `backdrop-filter: blur(var(--glass-blur)) saturate(130%)` 并启用 `box-shadow: var(--glass-shadow)`。
+  - `menupop.html`：`#hostframe` 默认底色/圆角/阴影/边框换成上面全局那套（深 .93 / 浅 .35），仍然垫在菜单下面。
+  - 开发者模式三处 `DEFAULTS`（index / progress / menupop / menulab）同步改为全局固化值（.93/.35 + 23.5/6 + 250,250,250）；`menulab.html` 新增 `BAKED_TP` / `bakedFor(t)` / `basePairFor(t)`：选某窗口还没单独设参时，滑块起调值 = 它此刻实际生效的默认（有全局记录→P，否则 bakedFor(t)），`btnResetTab` 也回到该窗口的 baked 默认。接收端旧逻辑不变：有 TP 用 TP，有全局 P 用 P，都没有→回到底层的固化 CSS 默认。
+  - 发布剥离不受影响：新增的固化 CSS/脚本都在 `BZ_DEV` 区块之外，`tools/build_release.py` 仍只剔除 4 处 BZ_DEV 区块并移除 menulab.html（已核验 stage 内 `data-win` / `rgba(34,34,35,.73)` / `--glass-blur` / `rgba(34,34,35,.93)` 保留，`__bzMenuLab` / `BZ_DEV` 已无）。
+- **验证**：
+  - 新增 `_tmp/probe_baked.py`（每个场景重启隔离 dev 构建，避免窗口/主题串味）：把用户 localStorage 里的 `__bzMenuLabParamsV1` + `__bzMenuLabTargetsV1` 种进去（= 用户当前看到的外观）vs 清空（= 发布版固化默认），对主窗 `.window/.more-menu/.ctx/.menu-pop`、dlg、dlg-sub、progress `#progCard`、menupop `#hostframe` 逐项比对计算样式（bg/bf/边框/圆角/阴影/层级）——深色、浅色两套 **全部 DIFF=0**。
+  - 回归：`probe_layers`（断言改成固化默认：浅色主窗 `rgba(250,250,250,.28)+blur(6px)`）、`probe_all_link`（重置后 main .28 / progress .24）、`probe_all_override`、`probe_unified`、`probe_popup`、`probe_devmode`、`probe_acrylic` 全过；`probe_pure_acrylic` 输出正常（其截图数值已是固化设计，不再是无外壳纯亚克力）。
+- **产物（11:50/11:51 重打）**：`BunnyZip/BunnyZip.exe`（50,763,776 B，开发构建含开发者模式）、`BunnyZip-Setup-1.3.10-beta.exe`（30,730,049 B）、`BunnyZip-Setup-1.3.10-beta-lowtest.exe`（30,730,009 B）；`build_release.py --no-copy` 的发布 exe 为 50,785,280 B（未入 BunnyZip/）。备份 `_tmp/backup_baked/`（固化前的 index/progress/menulab，以及只含 z-index 修复、尚未固化的 menupop）。未 commit / push，版本号未动。
+
+## 菜单勾选后保持打开 + 删除 lowtest 测试包 · 2026-12-29 第八轮
+
+- **问题**：工具栏「查看」列菜单（以及菜单栏「视图」里的勾选类菜单项）点一项后菜单小窗立刻收起，鼠标还没移开就要反复重开才能多选几列。
+- **原因**：`index.html` 的 `appendMenuItems` 点击处理对所有菜单项统一 `closeAllMenus(); runAction(it)`，勾选类项（`toggle / toggleCol / toggleView`）也走了收起分支。
+- **修复**：
+  - `index.html`：勾选类菜单项（列显示 / 树形目录 / 信息面板 / 状态栏 / 列表/网格视图 / 窗口置顶）点击后不收起菜单，只执行动作 + `refreshChecks()` 刷新原菜单里的对勾；普通动作项仍立即收起。宿主小窗靠已有的 50ms 后 `refresh(slot)` 重建克隆 HTML 同步对勾。
+  - 宿主刷新避免整块菜单“闪一下”：`refresh()` 调 `menu_pop_present` 时带 `soft: true`；`main.rs` 的 `menu_pop_present` 新增 `soft: Option<bool>`，菜单已可见且为 soft 时不再先隐藏再显形，只原地 emit `menu-pop-render` 并等排版回执（120ms 上限）后返回。
+- **验证** `_tmp/probe_menu_toggle2.py`（真实指针事件）：打开查看菜单 → 依次点「压缩方式 / 加密算法 / 文件属性」三项，菜单始终保持打开且主窗与 menupop 克隆里的对勾都正确；点主窗空白处收起；「帮助 → 快捷键一览」这类动作项仍正常收起并弹出对话框。截图 `_tmp/diag_menutoggle/*.png`。回归 `probe_popup.py` 正常。
+- **清理**：按用户要求删除 `BunnyZip/BunnyZip-Setup-1.3.10-beta-lowtest.exe`（未跟踪文件，Inno 脚本里的 `/DLOWMODE` 分支保留未动）。
+- **产物（13:07）**：`BunnyZip/BunnyZip.exe`（50,762,240 B，开发构建）、`BunnyZip-Setup-1.3.10-beta.exe`（30,735,393 B）；`build_release.py --no-copy` 发布构建验证通过（50,785,280 B）。未 commit / push，版本号未动。
+
+## 窗口圆角统一为系统单层（三档可调）+ 阴影说明 · 2026-12-29 第九轮
+
+- **问题**：开发者模式拖「圆角」会出现两层圆角弧线（窗口外轮廓是 Win11 DWM ROUND ≈ 8px，页面外框又按 rd 写 CSS 圆角，常见 10px 或更大 → 两层错位）；「阴影强度」调了没任何效果。
+- **原因**：
+  - WCA 亚克力永远铺满整窗矩形、不跟随 SetWindowRgn，窗口外轮廓只能由 DWM `DWMWA_WINDOW_CORNER_PREFERENCE` 裁；Win11 只支持 3 档（1=直角 / 2=ROUND 8px / 3=ROUNDSMALL 4px），没有连续半径。
+  - 页面又把圆角写成 `rd`（默认 10px），与系统 8px 不一致 → 角上露出两层弧线。
+  - 阴影：DWM 外阴影由系统固定绘制、没有强度/尺寸接口；页面 `box-shadow` 写在满窗容器/卡片上会被窗口边界裁掉（完全不可见）；`DWMWA_NCRENDERING_POLICY=DISABLED` 还会连圆角和阴影一起干掉（且只在窗口可见时生效，导致切主题后部分窗口圆角/阴影间歇丢失）。
+- **修复**：
+  - `main.rs`：`apply_window_glass_to` 去掉 NCRENDERING_POLICY=DISABLED 分支；新增 `dev_corner_map`（仅 devmode 生效）与 `window_shape_lab(label, rd)` 命令（rd<2→1 直角，<6→3 小圆角 4px，否则 2 标准 8px；主窗最大化强制 1），并注册到 invoke_handler。
+  - `index.html`：`--radius-win: 10px → 8px`（与 DWM ROUND 一致，发布版默认外观不再有双层弧线）；dev 接收端新增 `snapRd` / `applyShape`（每窗缓存上次档位，调用 `window_shape_lab`），`--radius-win` 随深/浅 rd 套 0/4/8，并监听 `data-theme` 同步系统档位；reset 走 `applyStyleOnly()` 复位；DEFAULTS rd 10→8。
+  - `progress.html`：`.prog-card` 默认圆角 10→8；dev apply 用 `snapRd` 写圆角并调 `window_shape_lab`，无参数/重置回 8。
+  - `menupop.html`：`#hostframe` 默认圆角 10→8；dev apply 同上；DEFAULTS rd 8。
+  - `menulab.html`：DEFAULTS rd 8；圆角滑块改 `min=0 max=8 step=4`（0/4/8 三档）并在输入时吸附；删除「阴影强度」滑块（系统外阴影不可调）并加说明；`targetExtra` 文案同步；ruleFor 与导出 CSS 用 snapRd。
+- **验证**（`_tmp/probe_shape.py` + `DwmGetWindowAttribute(...,33)` 直读）：菜单小窗 / 进度小窗 / 主窗三处 rd=0/4/8 时页面外框 radius 与 hwnd 圆角偏好同步为 0/1、4/3、8/2；重置后回 8/2；切主题后主窗偏好仍为 2（圆角与阴影不再丢失）。截图 `_tmp/diag_shape/*.png`（0 直角 / 4 小圆角 / 8 标准圆角，均单层）。回归：`probe_layers`、`probe_menu_toggle2`、`probe_baked`（6 窗×2 主题种子 vs 固化 DIFF 全 0，rd 均吸附 8）、`probe_popup` 全过；`build_release.py --no-copy` 发布构建通过（50,808,832 B）。
+- **阴影结论**：窗口外阴影为 Windows DWM 固定绘制，无强度接口；可调外阴影需要额外透明投影窗口（改动大、易闪），暂不做，已移除无效滑块。
+- **产物（13:24）**：`BunnyZip/BunnyZip.exe` 50,886,144 B（开发构建）、`BunnyZip-Setup-1.3.10-beta.exe` 30,763,425 B。未 commit / push，版本号未动。
+
+
+## 0.3.11-beta 拖出加密文件松手后再输密码直写目标文件夹 + 关于/更新图标调整（2026-12-29 本地打包，未推 Git）
+
+- **拖出加密文件新流程**（`index.html`、`dragout.rs`、`main.rs`）：
+  - 有可用密码（本会话已验证 / 密码管理器里保存的）时仍走原 OLE 拖放（`drag_out_entries`，带系统拖影）。
+  - 无可用密码或候选密码都不对时不再拖动一开始就弹密码框：`drag_drop_release_target`（`dragout::wait_release_target`）轮询左键等到松手，用 `GetCursorPos + WindowFromPoint + GetAncestor(GA_ROOT)` 判断落点：自己进程窗口 → `cancel`；`CabinetWClass/ExploreWClass` → 通过 `IShellWindows → Item → IWebBrowser2::HWND() → LocationURL()` 解析 `file:///…`（UTF-8 百分号解码）得当前目录；`Progman/WorkerW` → `SHGetKnownFolderPath(FOLDERID_Desktop)`；其他 → `other`。
+  - 落点为文件夹/桌面：松手后弹密码框（错密码重问），输对后 `drag_out_to_folder`（`dragout::extract_into_folder`）先解压到临时目录再把顶层项目移动/复制进目标文件夹（重名自动 ` (2)`，不覆盖），成功 toast「已复制 N 个项目到「文件夹名」」；无需二次拖动。落点不是文件夹/桌面 → 提示「请把文件拖到文件夹或桌面」。已删除 `left_button_down` / `check_archive_password` 临时命令及「请再次拖动文件」等提示。
+  - 已知密码但解压耗时导致松手时拖放没开始（`drag_out_entries` 返回 `again`）：直接按松手落点走 `finishAfterRelease` 写入目标文件夹。
+  - 验证：`_tmp/probe_drag_enc_folder.py`（独立隔离实例 + 真实资源管理器窗口 `拖出 目标_测试`，中文/空格路径）—— 松手后 0.3s 弹密码框（松手前无弹框），错密码重问，PW123 → 目标目录出现 `字体备份/` 9 个文件（大小 40000/5 正确），toast 正确；`probe_drag_run.py single`（非加密拖出）回归通过；`probe_about_upd.py` 通过。
+- **关于弹窗**：去掉 `#aboutCheckUpd`「检查更新」按钮及对应监听（设置里的 `#setCheckUpd` 保留）；版本显示 0.3.11-beta。
+- **检查更新加载图标**：`updCheckingHtml` 的 `.upd-ic.upd-spin` 改用 `ICON_UP_SPIN`（圆环 `M12 3a9 9 0 1 1-6.4 2.6`，与 7Z 压缩进度 `.spin` 同款），下载/发现新版本仍用下箭头 `ICON_UP_NEW`。
+- **版本号统一 0.3.11-beta**：Cargo.toml / Cargo.lock / tauri.conf.json / `APP_VERSION` / BunnyZip.nsi / BunnyZipInno.iss（`AppVersion`、`UIForm.Caption`，`VersionInfoVersion=0.3.11.0`）/ webinstaller（ops.rs、两个 Cargo.toml、ui/index.html）/ docs/index.html / README.md / tools/update_manifest.py 示例；安装界面预览稿 `2026-12-24-10-03-56/installer-ui-preview/index.html` 同步并 `archiver/installer/inno/tools/bake_ui.py` 重烘 `u_*.png`。
+- **构建与打包**：`python tools/build_release.py --inno`（剔除开发者模式）→ `BunnyZip/BunnyZip.exe` 50,944,512 B（sha256 0b565ee9…）、`BunnyZip-Setup-0.3.11-beta.exe` 30,769,872 B（sha256 167120ed…）；旧 `BunnyZip-Setup-1.3.10-beta.exe` 备份到 `_tmp/archive/old_installers/BunnyZip-Setup-1.3.10-beta-20261229.exe`；`docs/update/latest.json` 由 `tools/update_manifest.py 0.3.11-beta …` 生成；发布版 exe 隔离冒烟通过（关于显示 0.3.11-beta、无检查更新按钮）。未 commit / push。
+- **约定更新**：自 0.3.11-beta 起，每个小版本修改都递增版本号（仍带 `-beta` 后缀）。
+
+### 版本线改号：1.3.11-beta → 0.3.11-beta（2026-12-29）
+
+- 用户要求把所有版本号改成 `0.3.11-beta` 并沿用这条版本线。16 个文件做了字面量替换：`archiver/dist/index.html`（APP_VERSION）、`archiver/[src-tauri/Cargo.toml|Cargo.lock|tauri.conf.json]`、`archiver/installer/BunnyZip.nsi`、`archiver/installer/inno/BunnyZipInno.iss`（`AppVersion`、`UIForm.Caption`、`VersionInfoVersion/ProductVersion=0.3.11.0`）、webinstaller（ops.rs / 两个 Cargo.toml / ui/index.html）、`docs/index.html`、`README.md`、`tools/update_manifest.py`、`docs/update/latest.json`、`BUILD.md`，以及安装界面预览稿并重烘 `archiver/installer/inno/ui/u_*.png`。
+- 重新 `python tools/build_release.py --inno` → `BunnyZip/BunnyZip.exe` 50,932,736 B（sha256 d2abbcf5…）+ `BunnyZip-Setup-0.3.11-beta.exe` 30,770,068 B（sha256 4fcd21ac…，VersionInfo 0.3.11.0）；旧 `1.3.11-beta` 安装包备份到 `_tmp/archive/old_installers/BunnyZip-Setup-1.3.11-beta-20261229.exe`；`latest.json` 用 `tools/update_manifest.py 0.3.11-beta` 重新生成。发布版隔离冒烟通过（APP_VERSION=0.3.11-beta，关于页显示 0.3.11-beta、无检查更新按钮）。
+- 注意：版本号变小后，已经装了 1.3.10-beta 及更早版本的用户在程序内「检查更新」不会提示 0.3.11-beta（`version_is_newer("0.3.11-beta","1.3.10-beta")` 为 false），需手动下载安装包；后续沿 0.3.12-beta / 0.3.13-beta … 递增。
+
+
+## 0.3.12-beta / 0.3.13-beta Win11 新式右键菜单分组标题图标修复（2026-12-29 打包并推 Git）
+
+- **现象**：Win11 新式右键菜单里「BunnyZip」分组标题（一级）图标不显示 → 补标准资产后显示但有白边/彩边；浅色主题下还露出底色块。二级子命令图标一直正常。
+- **根因（实测定论）**：
+  - 分组标题图标取稀疏包 AppList 的 `Assets\Square44x44Logo.png`（Explorer 按清单路径直接读 44px 基底再缩放到 28×28 物理像素），**不走** `IExplorerCommand::GetIcon`（二级图标走 GetIcon，所以无此问题）。
+  - 只要该 PNG 里有 alpha < 255 的像素（透明圆角 / 半透明边缘），渲染结果边缘就出现 1px 绿/黄/红异常色（如 (150,236,64)、(236,65,64)，不是图标颜色能混合出来的值）；alpha 全 255 则完全干净。已排除：targetsize/scale 限定符、ICO 帧来源、color bleed、硬边 alpha、只留 unplated 变体、28px 原尺寸、换包家族名。
+  - 其它压缩软件没事：NanaZip / Bandizip / WinRAR 都是装在 `C:/Program Files\WindowsApps` 的完整签名 MSIX 包（图标走包内 PRI 正常路径）；我们是 `Add-AppxPackage -Register … -ExternalLocation` 的稀疏包，图标在包外无 PRI，只能现读 PNG，命中该缺陷路径。
+- **修复**：`archiver/shell/make_assets.py` 改为 `bleed_flatten`——用最近不透明像素的颜色外扩填满透明/半透明区域，再把 alpha 全置 255，69 个资产全部不透明（图标成为实心蓝色方块，不再依赖菜单底色）；稀疏包清单版本 `1.2.3.0 → 1.2.4.0`（`archiver/shell/AppxManifest.xml` 与 `BunnyZip/shell/AppxManifest.xml`）。深色、浅色主题实测右键菜单图标 28×28、边缘异常像素 0、四角为蓝色无底板。
+- **打包**：版本号 0.3.12-beta → **0.3.13-beta**（`0.3.13.0`），安装界面预览稿与 `u_*.png` 重烘；`python tools/build_release.py --inno` → `BunnyZip/BunnyZip.exe` 50,944,512 B、`BunnyZip-Setup-0.3.13-beta.exe` 30,892,324 B；旧 `BunnyZip-Setup-0.3.12-beta.exe` 备份到 `_tmp/archive/old_installers/BunnyZip-Setup-0.3.12-beta-20261229.exe`；`docs/update/latest.json` 用 `tools/update_manifest.py 0.3.13-beta … _tmp/notes_0.3.13.txt` 重新生成。
+- **说明**：从 1.3.10-beta 起包含：压缩包内文件可直接拖到外部；加密包拖到文件夹松手后再输密码直接解压复制；密码管理器窗口固定尺寸；加密包解压卡 99%/0 字节空壳修复；关于页去检查更新按钮、检查更新圆环图标；版本线 1.3.11 → 0.3.x。

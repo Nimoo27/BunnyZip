@@ -7,7 +7,7 @@
 ${Using:StrFunc} StrStr
 
 !define APP_NAME "BunnyZip"
-!define APP_VERSION "1.3.10-beta"
+!define APP_VERSION "0.3.13-beta"
 !define APP_EXE "BunnyZip.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\BunnyZip"
 !define SRC "..\..\BunnyZip"
@@ -274,7 +274,7 @@ Section "Install"
   File "${SRC}\shell\install.ps1"
   File "${SRC}\shell\uninstall.ps1"
   SetOutPath "$INSTDIR\shell\Assets"
-  File "${SRC}\shell\Assets\logo.png"
+  File /r "${SRC}\shell\Assets\*.png"
   CreateDirectory "$INSTDIR\shell\microsoft.system.package.metadata"
   SetOutPath "$INSTDIR\icons"
   File "${SRC}\icons\zip.ico"

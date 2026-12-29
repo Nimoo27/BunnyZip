@@ -1,4 +1,4 @@
-; =====================================================================
+﻿; =====================================================================
 ;  BunnyZip 安装器（Inno Setup 6 · 自定义四屏 UI，复刻方案 B 设计稿）
 ;  编译:  ISCC.exe BunnyZipInno.iss
 ;  UI 位图:  ..\..\..\..\2026-12-24-10-03-56\installer-ui-preview\index.html
@@ -6,7 +6,7 @@
 ; =====================================================================
 
 #define AppName "BunnyZip"
-#define AppVersion "1.3.10-beta"
+#define AppVersion "0.3.13-beta"
 #define AppExe "BunnyZip.exe"
 #define AppPublisher "BunnyZip"
 #define AppGUID "{B7D9A3E1-6C2F-4E8A-9B71-2F5C8D0A1E35}"
@@ -60,8 +60,8 @@ LZMAUseSeparateProcess=yes
 CloseApplications=no
 RestartApplications=no
 SetupLogging=yes
-VersionInfoVersion=1.3.10.0
-VersionInfoProductVersion=1.3.10.0
+VersionInfoVersion=0.3.13.0
+VersionInfoProductVersion=0.3.13.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} 安装程序
 VersionInfoProductName={#AppName}
@@ -82,10 +82,7 @@ Source: "{#SrcRoot}\BunnyZip\WebView2Loader.dll"; DestDir: "{app}"; Flags: ignor
 Source: "{#SrcRoot}\BunnyZip\7z-License.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcRoot}\BunnyZip\bunnyzip_ctx.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\src-tauri\icons\icon.ico"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SrcRoot}\BunnyZip\shell\AppxManifest.xml"; DestDir: "{app}\shell"; Flags: ignoreversion
-Source: "{#SrcRoot}\BunnyZip\shell\install.ps1"; DestDir: "{app}\shell"; Flags: ignoreversion
-Source: "{#SrcRoot}\BunnyZip\shell\uninstall.ps1"; DestDir: "{app}\shell"; Flags: ignoreversion
-Source: "{#SrcRoot}\BunnyZip\shell\Assets\logo.png"; DestDir: "{app}\shell\Assets"; Flags: ignoreversion
+Source: "{#SrcRoot}\BunnyZip\shell\*"; DestDir: "{app}\shell"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SrcRoot}\BunnyZip\icons\*.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
 
 [Icons]
@@ -254,9 +251,22 @@ end;
 
 procedure CloseSetupNow;
 begin
-  { 自定义 UI 存在时标准向导始终隐藏并位于屏幕外，WizardForm.Close 即可结束安装；
-    再配合下方 CancelButtonClick 取消确认框，标题栏 X / 取消按钮都直接退出 }
-  WizardForm.Close;
+  { Inno 的 TMainForm.Close 只有在向导窗口可见、可用且取消按钮可聚焦时才会真正退出安装，
+    而自定义 UI 把向导隐藏了（WizardForm.Visible := False + ShowWindow(0)），
+    直接 WizardForm.Close 会被静默忽略（表现为取消按钮 / 标题栏 X 点了没反应）。
+    这里先把向导临时设为可见（始终位于屏幕外 -30000，不会闪出），
+    再调用 Close 走 Inno 原生取消流程（CancelButtonClick 已把 Confirm 置 False，不弹确认框），
+    若仍未退出（例如安装进行中）则恢复隐藏。 }
+  { 注意：Inno 在 InitializeWizard 之后自己会把向导 Show 出来（VCL 的 Visible 为 True），
+    我们只是用 Win32 ShowWindow(0) 把它藏起来，所以设 WizardForm.Visible := True 是空操作，
+    必须直接 ShowWindow；向导始终在屏幕外，且已去掉 WS_EX_APPWINDOW，不会闪出/进任务栏。 }
+  ShowWindow(WizardForm.Handle, 8); { SW_SHOWNA }
+  try
+    WizardForm.Close;
+  finally
+    if IsWindowVisible(WizardForm.Handle) then
+      ShowWindow(WizardForm.Handle, 0);
+  end;
 end;
 
 { 隐藏向导被关闭时 Inno 默认会弹确认框；确认框跟随向导定位到屏幕外，表现为 X 没反应。
@@ -521,7 +531,7 @@ begin
   ExtractTemporaryFile('u_p100.png');
 
   UIForm := CreateCustomForm(600, 323, False, False);
-  UIForm.Caption := 'BunnyZip 1.3.10-beta 安装';
+  UIForm.Caption := 'BunnyZip 0.3.13-beta 安装';
   UIForm.Color := COLOR_WHITE;
   UIForm.BorderStyle := bsSingle;
   UIForm.BorderIcons := [biSystemMenu, biMinimize];
@@ -635,10 +645,16 @@ end;
 
 procedure UIFormCloseQuery(Sender: TObject; var CanClose: Boolean);
 begin
-  Log('UIFormCloseQuery page=' + IntToStr(CurPage));
   CanClose := False;
   if CurPage <= PAGE_DIR then
-    CloseSetupNow;
+    CloseSetupNow
+  else if CurPage = PAGE_FINISH then
+  begin
+    { 完成页没有取消按钮，标题栏 X 等同于点「完成」 }
+    if ChkRun then
+      RunAssocSetup;
+    WizardForm.NextButton.OnClick(WizardForm.NextButton);
+  end;
 end;
 
 procedure HideWizTick(Arg1, Arg2, Arg3, Arg4: Longword);

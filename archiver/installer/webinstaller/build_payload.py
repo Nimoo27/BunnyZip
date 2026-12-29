@@ -25,8 +25,10 @@ FILES = [
     ("shell/AppxManifest.xml", os.path.join(SRC, "shell", "AppxManifest.xml")),
     ("shell/install.ps1", os.path.join(SRC, "shell", "install.ps1")),
     ("shell/uninstall.ps1", os.path.join(SRC, "shell", "uninstall.ps1")),
-    ("shell/Assets/logo.png", os.path.join(SRC, "shell", "Assets", "logo.png")),
 ]
+for name in sorted(os.listdir(os.path.join(SRC, "shell", "Assets"))):
+    if name.lower().endswith(".png"):
+        FILES.append((f"shell/Assets/{name}", os.path.join(SRC, "shell", "Assets", name)))
 for name in sorted(os.listdir(os.path.join(SRC, "icons"))):
     if name.lower().endswith(".ico"):
         FILES.append((f"icons/{name}", os.path.join(SRC, "icons", name)))

@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="UTF-8">
@@ -49,11 +49,21 @@
         z-index: 1 !important;
       }
       #hostframe{
-        position: fixed; inset: 0; pointer-events: none; z-index: 2;
-        border: 1px solid var(--win-border, rgba(255,255,255,.17));
-        border-radius: 8px; box-sizing: border-box;
+        /* 底板必须垫在菜单内容下面（z-index:0 < #hostroot 的 1）：底色叠加只是“底色”，
+           若盖在菜单上方会变成一层蒙版，把文字和底一起冲淡发灰 */
+        position: fixed; inset: 0; pointer-events: none; z-index: 0;
+        box-sizing: border-box;
+        /* 固化后的默认外观（开发者模式调定的菜单小窗设计）：深色 93% 炭黑哑光底 + 小圆角(4px，与系统 ROUNDSMALL 同档) + 投影 */
+        border: 1px solid rgba(255,255,255,0);
+        border-radius: 4px;
+        background: rgba(34,34,35,.93);
+        box-shadow: 0 7.2px 18px rgba(0,0,0,.28), 0 1.2px 3.6px rgba(0,0,0,.18);
       }
-      html[data-theme="light"] #hostframe{ border-color: rgba(15,23,42,.16); }
+      html[data-theme="light"] #hostframe{
+        border-color: rgba(15,23,42,0);
+        background: rgba(250,250,250,.35);
+        box-shadow: 0 13.2px 39.6px rgba(15,23,42,.198), 0 3.3px 9.9px rgba(15,23,42,.099);
+      }
       /* 关闭毛玻璃特效：宿主窗口改为实色不透明菜单（与主窗 .pv-no-glass .menu-pop 一致），盖住系统亚克力 */
       html.no-glass body #hostmenu{ background: #1e1f23 !important; }
       html.no-glass[data-theme="light"] body #hostmenu{ background: #f8f9fc !important; }
@@ -93,7 +103,25 @@
       menu.id = 'hostmenu';
       menu.classList.remove('show');
     }
+    /* 强制完成一次排版，再回报原生“内容已排好”，原生收到后才显示窗口 */
+    try { void root.offsetHeight; } catch (e) {}
     lastHover = -1;
+    try { invoke('menu_pop_rendered', { slot, seq: p.seq || 0 }); } catch (e) {}
+    /* 窗口以近乎透明（alpha 1）隐形显示后，等字体就绪、两帧真正画出来再通知原生显形（窗口出现即带完整菜单） */
+    try {
+      const sq = p.seq || 0;
+      let fired = false;
+      const fire = () => {
+        if (fired) return; fired = true;
+        try { invoke('window_painted', { seq: sq }); } catch (e) {}
+      };
+      const after = () => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(fire, 30)));
+      const mf = (document.fonts && document.fonts.ready) ? document.fonts.ready : null;
+      if (mf && mf.then){
+        const guard = setTimeout(after, 400);
+        mf.then(() => { clearTimeout(guard); after(); }, () => { clearTimeout(guard); after(); });
+      } else after();
+    } catch (e) {}
   }
 
   function bindEvents(){
@@ -180,5 +208,193 @@
   boot();
 })();
 </script>
+<!-- BZ_DEV_START -->
+<script>
+/* 开发者模式接收端（菜单宿主小窗）：可单独调菜单小窗的边框/圆角/底色叠加；未启用开发者模式/发布包不加载 */
+(function(){
+  var tw = window.__TAURI__;
+  if (!tw || !tw.core) return;
+  function start(){
+    if (window.__devLabClient) return;
+    window.__devLabClient = true;
+    var myLabel = 'menupop';
+    try { myLabel = tw.window.getCurrentWindow().label || 'menupop'; } catch (e) {}
+    var TP_KEY = '__bzMenuLabTargetsV1';
+    var LS_KEY = '__bzMenuLabParamsV1';
+    var DEFAULTS = {
+      dark:  { r:34,  g:34,  b:35,  a:0.93, bl:23.5, st:130, bd:0.00, rd:4, sh:1.0 },
+      light: { r:250, g:250, b:250, a:0.35, bl:6,    st:130, bd:0.00, rd:4, sh:1.0 }
+    };
+    /* 圆角只跟随系统 DWM 三档（0/4/8px），底板圆角与系统窗口圆角取同一档 → 不再出现两层圆角 */
+    function snapRd(v){ v = +v || 0; return v < 2 ? 0 : (v < 6 ? 4 : 8); }
+    var lastShape = -1;
+    function applyShape(rd){
+      var s = snapRd(rd);
+      if (s === lastShape) return;
+      lastShape = s;
+      try { tw.core.invoke('window_shape_lab', { label: myLabel, rd: s }); } catch (e) {}
+    }
+    function clone(o){ return JSON.parse(JSON.stringify(o)); }
+    function loadTP(){ try { var t = JSON.parse(localStorage.getItem(TP_KEY) || '{}'); return (t && typeof t === 'object') ? t : {}; } catch (e) { return {}; } }
+    function saveTP(tp){ try { localStorage.setItem(TP_KEY, JSON.stringify(tp)); } catch (e) {} }
+    /* 全局参数（全部窗口统一联动）：只有被用户调过（有记录）才作为兜底，否则保持默认 */
+    function loadGlobal(){
+      try {
+        var raw = localStorage.getItem(LS_KEY);
+        if (!raw) return null;
+        var j = JSON.parse(raw) || {};
+        return {
+          dark: Object.assign(clone(DEFAULTS.dark), j.dark || {}),
+          light: Object.assign(clone(DEFAULTS.light), j.light || {})
+        };
+      } catch (e) { return null; }
+    }
+    function saveGlobal(p){
+      try { localStorage.setItem(LS_KEY, JSON.stringify({
+        dark: Object.assign(clone(DEFAULTS.dark), p.dark || {}),
+        light: Object.assign(clone(DEFAULTS.light), p.light || {})
+      })); } catch (e) {}
+    }
+    function bgStr(c){ return 'rgba(' + c.r + ',' + c.g + ',' + c.b + ',' + (+c.a).toFixed(2) + ')'; }
+    function shadowFor(t, c){
+      var k = c.sh;
+      if (t === 'dark'){
+        return '0 ' + (7.2*k).toFixed(1) + 'px ' + (18*k).toFixed(1) + 'px rgba(0,0,0,' + (0.28*k).toFixed(3) + '), 0 ' +
+               (1.2*k).toFixed(1) + 'px ' + (3.6*k).toFixed(1) + 'px rgba(0,0,0,' + (0.18*k).toFixed(3) + ')';
+      }
+      return '0 ' + (13.2*k).toFixed(1) + 'px ' + (39.6*k).toFixed(1) + 'px rgba(15,23,42,' + (0.198*k).toFixed(3) + '), 0 ' +
+             (3.3*k).toFixed(1) + 'px ' + (9.9*k).toFixed(1) + 'px rgba(15,23,42,' + (0.099*k).toFixed(3) + ')';
+    }
+    /* ---------- 内部层（菜单悬停底 / 文字对比等，沿用 index 主题变量）：系数 1=原始，0=全透明 ---------- */
+    var LY_KEY = '__bzMenuLabLayersV1';
+    var LDEF = { dark: { ic:1, is:1, ib:1, it:0 }, light: { ic:1, is:1, ib:1, it:0 } };
+    var LCOL = {
+      dark:  { panel:[255,255,255,.055], panel2:[255,255,255,.075], sidebar:[255,255,255,.028], hover:[255,255,255,.065],
+               pop:[8,8,10,.94], win:[0,0,0,.72], tb:[255,255,255,.075], side:[255,255,255,.04], text:['#eceef2','#c7cdd7','#a1a9b5'] },
+      light: { panel:[255,255,255,.55],  panel2:[255,255,255,.60],  sidebar:[255,255,255,.36],  hover:[0,0,0,.055],
+               pop:[250,251,253,.94], win:[252,253,255,.76], tb:[15,23,42,.10], side:[255,255,255,.18], text:['#15171c','#4b5260','#6f7784'] }
+    };
+    var lyStyle = null;
+    function loadLY(){ try { var j = JSON.parse(localStorage.getItem(LY_KEY) || 'null'); return (j && typeof j === 'object') ? j : null; } catch (e) { return null; } }
+    function effLY(){
+      var ly = loadLY(); if (!ly) return null;
+      var t = ly.t || {};
+      return t[myLabel] || ly.all || null;
+    }
+    function mixHex(hex, tgt, k){
+      var n = parseInt(hex.slice(1), 16);
+      var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+      function m(c, t){ return Math.round(c + (t - c) * k); }
+      return 'rgb(' + m(r, tgt[0]) + ',' + m(g, tgt[1]) + ',' + m(b, tgt[2]) + ')';
+    }
+    function applyLayers(){
+      if (!lyStyle){
+        lyStyle = document.createElement('style');
+        lyStyle.id = '__bzLayerStyle';
+        (document.body || document.documentElement).appendChild(lyStyle);
+      }
+      var pair = effLY();
+      if (!pair){ lyStyle.textContent = ''; return; }
+      function cl(v){ return Math.max(0, Math.min(1, v)); }
+      function rgba(c, k){ return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + cl(c[3] * k).toFixed(3) + ')'; }
+      var css = '';
+      ['dark','light'].forEach(function(th){
+        var v = Object.assign({}, LDEF[th], pair[th] || {});
+        var b = LCOL[th];
+        var sel = 'html[data-theme="' + th + '"]';
+        css += sel + '{' +
+          '--panel:' + rgba(b.panel, v.ic) + ';' +
+          '--pop:' + rgba(b.pop, v.ic) + ';' +
+          '--panel-2:' + rgba(b.panel2, v.is) + ';' +
+          '--sidebar:' + rgba(b.sidebar, v.is) + ';' +
+          '--win:' + rgba(b.win, v.is) + ';' +
+          '--hover:' + rgba(b.hover, v.ib) + ';' +
+          '--tb-hover-bg:' + rgba(b.tb, v.ib) + ';' +
+          '}\n';
+        if (v.it > 1e-3){
+          var tgt = th === 'dark' ? [255,255,255] : [0,0,0];
+          var k = cl(v.it) * .5;
+          css += sel + '{--text:' + mixHex(b.text[0], tgt, k) + ';--text-2:' + mixHex(b.text[1], tgt, k) + ';--text-3:' + mixHex(b.text[2], tgt, k) + ';}\n';
+        }
+      });
+      lyStyle.textContent = css;
+    }
+    function onLyMsg(p){
+      try {
+        var ly = JSON.parse(localStorage.getItem(LY_KEY) || 'null') || {};
+        ly.t = ly.t || {};
+        if (p.scope === 'clearTargets'){ ly.t = {}; }
+        else if (p.scope === 'label' && p.remove){ if (p.target) delete ly.t[p.target]; }
+        else if (p.scope === 'all' && p.pair){ ly.all = clone(p.pair); }
+        else if (p.scope === 'label' && p.target && p.pair){ ly.t[p.target] = clone(p.pair); }
+        localStorage.setItem(LY_KEY, JSON.stringify(ly));
+      } catch (e) {}
+      applyLayers();
+    }
+    function apply(){
+      var fr = document.getElementById('hostframe');
+      if (!fr || !fr.style) return;
+      var tp = loadTP();
+      var pair = tp[myLabel] || loadGlobal();
+      if (!pair){
+        ['background','border','border-radius','box-shadow'].forEach(function(p){ fr.style.removeProperty(p); });
+        applyShape(4);
+        return;
+      }
+      var theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+      var c = pair[theme] || DEFAULTS[theme];
+      applyShape(c.rd);
+      fr.style.setProperty('background', bgStr(c), 'important');
+      fr.style.setProperty('border', '1px solid ' + (theme === 'dark' ? 'rgba(255,255,255,' : 'rgba(15,23,42,') + (+c.bd).toFixed(2) + ')', 'important');
+      fr.style.setProperty('border-radius', snapRd(c.rd) + 'px', 'important');
+      fr.style.setProperty('box-shadow', shadowFor(theme, c), 'important');
+    }
+    function report(){
+      var fr = document.getElementById('hostframe');
+      if (!fr) return;
+      var cs = getComputedStyle(fr);
+      try {
+        tw.core.invoke('menu_lab_broadcast', { payload: {
+          kind: 'probeBack', from: myLabel, t: Date.now(),
+          theme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
+          bf: 'native-acrylic',
+          bg: (cs.backgroundColor || 'transparent') + ' · r' + (cs.borderTopLeftRadius || '')
+        }}).catch(function(){});
+      } catch (e) {}
+    }
+    try {
+      tw.event.listen('menu-lab-sync', function(e){
+        var p = e && e.payload;
+        if (!p || typeof p !== 'object' || p.kind === 'probeBack') return;
+        if (p.kind === 'params'){
+          var tp = loadTP();
+          if (p.scope === 'label' && p.target && p.pair){ tp[p.target] = clone(p.pair); saveTP(tp); }
+          else if (p.scope === 'label' && p.target && p.remove){ delete tp[p.target]; saveTP(tp); }
+          else if (p.scope === 'all'){ saveGlobal(p); }
+          else if (p.scope === 'clearTargets'){ saveTP({}); }
+          apply();
+        } else if (p.kind === 'reset'){
+          try { localStorage.removeItem(TP_KEY); localStorage.removeItem(LS_KEY); localStorage.removeItem(LY_KEY); } catch (e) {}
+          apply();
+          applyLayers();
+        } else if (p.kind === 'layers'){
+          onLyMsg(p);
+        } else if (p.kind === 'probeReq'){
+          report();
+        }
+      });
+      tw.event.listen('menu-pop-render', function(){ setTimeout(apply, 0); });
+      tw.event.listen('app-theme', function(){ setTimeout(apply, 0); setTimeout(applyLayers, 0); });
+      window.addEventListener('storage', function(e){ if (e.key === LY_KEY || e.key === null) applyLayers(); });
+    } catch (e) {}
+    apply();
+    applyLayers();
+  }
+  try {
+    tw.core.invoke('devmode_enabled').then(function(on){ if (on) start(); }).catch(function(){});
+  } catch (e) {}
+})();
+</script>
+<!-- BZ_DEV_END -->
 </body>
 </html>

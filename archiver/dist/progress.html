@@ -25,9 +25,10 @@
     --scroll: rgba(255,255,255,.18);
     --scroll-hover: rgba(255,255,255,.32);
     --scroll-active: rgba(255,255,255,.46);
-    --glass-bg: rgba(9, 10, 14, .06); /* 系统亚克力已带约 70% 深色底，页面只叠极淡一层 */
-    --glass-border: rgba(255,255,255,.17);
-    --glass-shadow: 0 14px 34px rgba(0,0,0,.44), inset 0 1px 0 rgba(255,255,255,.15), inset 0 0 0 1px rgba(255,255,255,.03);
+    --glass-bg: rgba(34, 34, 35, .10); /* 固化默认（开发者模式调定的进度小窗设计）：深色 10% 炭黑磨砂底（开发者模式第③区仍可覆盖） */
+    --glass-blur: 23.5px;              /* 卡片层背景模糊（saturate 130%） */
+    --glass-border: rgba(255,255,255,0);
+    --glass-shadow: 0 7.2px 18px rgba(0,0,0,.28), 0 1.2px 3.6px rgba(0,0,0,.18);
     --glass-inner-bg: rgba(255,255,255,.055);
     --glass-inner-border: rgba(255,255,255,.075);
     --glass-soft-bg: rgba(255,255,255,.05);
@@ -51,9 +52,10 @@
     --scroll: rgba(15,23,42,.22);
     --scroll-hover: rgba(15,23,42,.36);
     --scroll-active: rgba(15,23,42,.5);
-    --glass-bg: rgba(250, 252, 255, .06);
-    --glass-border: rgba(255,255,255,.62);
-    --glass-shadow: 0 14px 34px rgba(16,22,32,.24), inset 0 1px 0 rgba(255,255,255,.90), inset 0 0 0 1px rgba(0,0,0,.045);
+    --glass-bg: rgba(250, 250, 250, .24);
+    --glass-blur: 6px;
+    --glass-border: rgba(15,23,42,0);
+    --glass-shadow: 0 13.2px 39.6px rgba(15,23,42,.198), 0 3.3px 9.9px rgba(15,23,42,.099);
     --glass-inner-bg: rgba(255,255,255,.58);
     --glass-inner-border: rgba(0,0,0,.06);
     --glass-soft-bg: rgba(255,255,255,.46);
@@ -116,11 +118,11 @@
     /* 整窗不滚动：高度由 fitWindow 跟随内容调整；只有文件列表自己出滚动条 */
     overflow: hidden;
     background: var(--glass-bg);
-    -webkit-backdrop-filter: blur(26px) saturate(155%);
-    backdrop-filter: blur(26px) saturate(155%);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(130%);
+    backdrop-filter: blur(var(--glass-blur)) saturate(130%);
     border: 1px solid var(--glass-border);
-    border-radius: 10px;
-    box-shadow: none;
+    border-radius: 4px;
+    box-shadow: var(--glass-shadow);
     padding: 12px;
     animation: rise .18s ease-out;
   }
@@ -1285,5 +1287,190 @@
   else boot();
 })();
 </script>
+<!-- BZ_DEV_START -->
+<script>
+/* 开发者模式接收端（进度小窗）：可单独调进度小窗卡片磨砂；未启用开发者模式/发布包不加载 */
+(function(){
+  var tw = window.__TAURI__;
+  if (!tw || !tw.core) return;
+  function start(){
+    if (window.__devLabClient) return;
+    window.__devLabClient = true;
+    var myLabel = 'progress';
+    try { myLabel = tw.window.getCurrentWindow().label || 'progress'; } catch (e) {}
+    var TP_KEY = '__bzMenuLabTargetsV1';
+    var LS_KEY = '__bzMenuLabParamsV1';
+    var DEFAULTS = {
+      dark:  { r:34,  g:34,  b:35,  a:0.93, bl:23.5, st:130, bd:0.00, rd:4, sh:1.0 },
+      light: { r:250, g:250, b:250, a:0.35, bl:6,    st:130, bd:0.00, rd:4, sh:1.0 }
+    };
+    /* 圆角只跟随系统 DWM 三档（0/4/8px），页面卡片圆角与系统圆角取同一档 → 不再出现两层圆角 */
+    function snapRd(v){ v = +v || 0; return v < 2 ? 0 : (v < 6 ? 4 : 8); }
+    var lastShape = -1;
+    function applyShape(rd){
+      var s = snapRd(rd);
+      if (s === lastShape) return;
+      lastShape = s;
+      try { tw.core.invoke('window_shape_lab', { label: myLabel, rd: s }); } catch (e) {}
+    }
+    function clone(o){ return JSON.parse(JSON.stringify(o)); }
+    function loadTP(){ try { var t = JSON.parse(localStorage.getItem(TP_KEY) || '{}'); return (t && typeof t === 'object') ? t : {}; } catch (e) { return {}; } }
+    function saveTP(tp){ try { localStorage.setItem(TP_KEY, JSON.stringify(tp)); } catch (e) {} }
+    /* 全局参数（全部窗口统一联动）：只有被用户调过（有记录）才作为兜底，否则保持默认 */
+    function loadGlobal(){
+      try {
+        var raw = localStorage.getItem(LS_KEY);
+        if (!raw) return null;
+        var j = JSON.parse(raw) || {};
+        return {
+          dark: Object.assign(clone(DEFAULTS.dark), j.dark || {}),
+          light: Object.assign(clone(DEFAULTS.light), j.light || {})
+        };
+      } catch (e) { return null; }
+    }
+    function saveGlobal(p){
+      try { localStorage.setItem(LS_KEY, JSON.stringify({
+        dark: Object.assign(clone(DEFAULTS.dark), p.dark || {}),
+        light: Object.assign(clone(DEFAULTS.light), p.light || {})
+      })); } catch (e) {}
+    }
+    function bgStr(c){ return 'rgba(' + c.r + ',' + c.g + ',' + c.b + ',' + (+c.a).toFixed(2) + ')'; }
+    function shadowFor(t, c){
+      var k = c.sh;
+      if (t === 'dark'){
+        return '0 ' + (7.2*k).toFixed(1) + 'px ' + (18*k).toFixed(1) + 'px rgba(0,0,0,' + (0.28*k).toFixed(3) + '), 0 ' +
+               (1.2*k).toFixed(1) + 'px ' + (3.6*k).toFixed(1) + 'px rgba(0,0,0,' + (0.18*k).toFixed(3) + ')';
+      }
+      return '0 ' + (13.2*k).toFixed(1) + 'px ' + (39.6*k).toFixed(1) + 'px rgba(15,23,42,' + (0.198*k).toFixed(3) + '), 0 ' +
+             (3.3*k).toFixed(1) + 'px ' + (9.9*k).toFixed(1) + 'px rgba(15,23,42,' + (0.099*k).toFixed(3) + ')';
+    }
+    /* ---------- 内部层（内块白底 / 次级块 / 按钮输入 / 文字对比）：系数 1=原始外观，0=全透明 ---------- */
+    var LY_KEY = '__bzMenuLabLayersV1';
+    var LDEF = { dark: { ic:1, is:1, ib:1, it:0 }, light: { ic:1, is:1, ib:1, it:0 } };
+    var LCOL = {
+      dark:  { inner:[255,255,255,.055], soft:[255,255,255,.05], btn:[255,255,255,.04], btnH:[255,255,255,.10], hover:[255,255,255,.055], text:['#eceef2','#a2a8b2','#7d838d'] },
+      light: { inner:[255,255,255,.58],  soft:[255,255,255,.46], btn:[255,255,255,.52], btnH:[255,255,255,.82], hover:[0,0,0,.05],       text:['#15171c','#4b5260','#6f7784'] }
+    };
+    var lyStyle = null;
+    function loadLY(){ try { var j = JSON.parse(localStorage.getItem(LY_KEY) || 'null'); return (j && typeof j === 'object') ? j : null; } catch (e) { return null; } }
+    function effLY(){
+      var ly = loadLY(); if (!ly) return null;
+      var t = ly.t || {};
+      return t[myLabel] || (myLabel.indexOf('progress-') === 0 ? t['progress'] : null) || ly.all || null;
+    }
+    function mixHex(hex, tgt, k){
+      var n = parseInt(hex.slice(1), 16);
+      var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+      function m(c, t){ return Math.round(c + (t - c) * k); }
+      return 'rgb(' + m(r, tgt[0]) + ',' + m(g, tgt[1]) + ',' + m(b, tgt[2]) + ')';
+    }
+    function applyLayers(){
+      if (!lyStyle){
+        lyStyle = document.createElement('style');
+        lyStyle.id = '__bzLayerStyle';
+        (document.body || document.documentElement).appendChild(lyStyle);
+      }
+      var pair = effLY();
+      if (!pair){ lyStyle.textContent = ''; return; }
+      function cl(v){ return Math.max(0, Math.min(1, v)); }
+      function rgba(c, k){ return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + cl(c[3] * k).toFixed(3) + ')'; }
+      var css = '';
+      ['dark','light'].forEach(function(th){
+        var v = Object.assign({}, LDEF[th], pair[th] || {});
+        var b = LCOL[th];
+        var sel = 'html[data-theme="' + th + '"]';
+        css += sel + '{' +
+          '--glass-inner-bg:' + rgba(b.inner, v.ic) + ';' +
+          '--glass-soft-bg:' + rgba(b.soft, v.is) + ';' +
+          '--glass-btn-bg:' + rgba(b.btn, v.ib) + ';' +
+          '--glass-btn-hover:' + rgba(b.btnH, v.ib) + ';' +
+          '--glass-hover:' + rgba(b.hover, v.ib) + ';' +
+          '}\n';
+        if (v.it > 1e-3){
+          var tgt = th === 'dark' ? [255,255,255] : [0,0,0];
+          var k = cl(v.it) * .5;
+          css += sel + '{--text:' + mixHex(b.text[0], tgt, k) + ';--text-2:' + mixHex(b.text[1], tgt, k) + ';--text-3:' + mixHex(b.text[2], tgt, k) + ';}\n';
+        }
+      });
+      lyStyle.textContent = css;
+    }
+    function onLyMsg(p){
+      try {
+        var ly = JSON.parse(localStorage.getItem(LY_KEY) || 'null') || {};
+        ly.t = ly.t || {};
+        if (p.scope === 'clearTargets'){ ly.t = {}; }
+        else if (p.scope === 'label' && p.remove){ if (p.target) delete ly.t[p.target]; }
+        else if (p.scope === 'all' && p.pair){ ly.all = clone(p.pair); }
+        else if (p.scope === 'label' && p.target && p.pair){ ly.t[p.target] = clone(p.pair); }
+        localStorage.setItem(LY_KEY, JSON.stringify(ly));
+      } catch (e) {}
+      applyLayers();
+    }
+    function apply(){
+      var card = document.getElementById('progCard');
+      if (!card || !card.style) return;
+      var tp = loadTP();
+      var pair = tp[myLabel] || tp['progress'] || loadGlobal();
+      if (!pair){
+        ['background','-webkit-backdrop-filter','backdrop-filter','border','border-radius','box-shadow'].forEach(function(p){ card.style.removeProperty(p); });
+        applyShape(4);
+        return;
+      }
+      var theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+      var c = pair[theme] || DEFAULTS[theme];
+      applyShape(c.rd);
+      card.style.setProperty('background', bgStr(c), 'important');
+      card.style.setProperty('-webkit-backdrop-filter', 'blur(' + c.bl + 'px) saturate(' + c.st + '%)', 'important');
+      card.style.setProperty('backdrop-filter', 'blur(' + c.bl + 'px) saturate(' + c.st + '%)', 'important');
+      card.style.setProperty('border', '1px solid ' + (theme === 'dark' ? 'rgba(255,255,255,' : 'rgba(15,23,42,') + (+c.bd).toFixed(2) + ')', 'important');
+      card.style.setProperty('border-radius', snapRd(c.rd) + 'px', 'important');
+      card.style.setProperty('box-shadow', shadowFor(theme, c), 'important');
+    }
+    function report(){
+      var card = document.getElementById('progCard');
+      if (!card) return;
+      var cs = getComputedStyle(card);
+      try {
+        tw.core.invoke('menu_lab_broadcast', { payload: {
+          kind: 'probeBack', from: myLabel, t: Date.now(),
+          theme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
+          bf: cs.backdropFilter || cs.webkitBackdropFilter || 'none',
+          bg: cs.backgroundColor || ''
+        }}).catch(function(){});
+      } catch (e) {}
+    }
+    try {
+      tw.event.listen('menu-lab-sync', function(e){
+        var p = e && e.payload;
+        if (!p || typeof p !== 'object' || p.kind === 'probeBack') return;
+        if (p.kind === 'params'){
+          var tp = loadTP();
+          if (p.scope === 'label' && p.target && p.pair){ tp[p.target] = clone(p.pair); saveTP(tp); }
+          else if (p.scope === 'label' && p.target && p.remove){ delete tp[p.target]; saveTP(tp); }
+          else if (p.scope === 'all'){ saveGlobal(p); }
+          else if (p.scope === 'clearTargets'){ saveTP({}); }
+          apply();
+        } else if (p.kind === 'reset'){
+          try { localStorage.removeItem(TP_KEY); localStorage.removeItem(LS_KEY); localStorage.removeItem(LY_KEY); } catch (e) {}
+          apply();
+          applyLayers();
+        } else if (p.kind === 'layers'){
+          onLyMsg(p);
+        } else if (p.kind === 'probeReq'){
+          report();
+        }
+      });
+      tw.event.listen('app-theme', function(){ setTimeout(apply, 0); setTimeout(applyLayers, 0); });
+      window.addEventListener('storage', function(e){ if (e.key === LY_KEY || e.key === null) applyLayers(); });
+    } catch (e) {}
+    apply();
+    applyLayers();
+  }
+  try {
+    tw.core.invoke('devmode_enabled').then(function(on){ if (on) start(); }).catch(function(){});
+  } catch (e) {}
+})();
+</script>
+<!-- BZ_DEV_END -->
 </body>
 </html>

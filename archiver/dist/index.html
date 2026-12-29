@@ -14,7 +14,7 @@
     --font: "HarmonyOS Sans SC", "HarmonyOS Sans", "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, -apple-system, sans-serif;
     --accent: #0a84ff;
     --accent-2: #4cc2ff;
-    --radius-win: 10px; /* 圆角由 DWM 圆角偏好裁切整个窗口（含亚克力底），页面圆角与之对齐 */
+    --radius-win: 4px; /* 默认小圆角：与 Win11 DWM ROUNDSMALL（4px）一致，圆角与系统外阴影观感最平衡；页面外框与系统同档，只有一层 */
     --win-border: rgba(255,255,255,.17);
     --win-gap: 0px;
     --win-shadow: 0 7px 17px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.15), inset 0 0 0 1px rgba(255,255,255,.03);
@@ -25,8 +25,8 @@
       radial-gradient(900px 620px at 88% 92%, rgba(128, 74, 196, .28), transparent 62%),
       linear-gradient(160deg, #0c0e13, #131722 55%, #0a0c11);
     --win: rgba(0, 0, 0, .72);
-    --win-glass: rgba(9, 10, 14, .06); /* 玻璃模式：系统亚克力本身已自带约 70% 深色底，页面只再叠极淡一层，避免叠加后发黑不透 */
-    --float-glass: rgba(34, 34, 35, .61); /* 菜单/右键菜单/下拉面板的磨砂底色（调参台确定值） */
+    --win-glass: rgba(0, 0, 0, 0); /* 兜底（未知窗口 label）：下面按 data-win 套固化设计值（主窗 .73 / 设置弹窗 .40 / 关联弹窗 .31） */
+    --float-glass: rgba(34, 34, 35, .61); /* 弹层/下拉面板底色兜底（按 data-win 覆盖） */
     --panel: rgba(255,255,255,.055);
     --panel-2: rgba(255,255,255,.075);
     --sidebar: rgba(255,255,255,.028);
@@ -56,7 +56,7 @@
       radial-gradient(900px 620px at 88% 92%, rgba(255, 188, 220, .48), transparent 62%),
       linear-gradient(160deg, #e8ecf5, #f5f2f9 55%, #e5eaf2);
     --win: rgba(252, 253, 255, .76);
-    --win-glass: rgba(250, 252, 255, .06);
+    --win-glass: rgba(0, 0, 0, 0); /* 兜底（未知窗口 label）：下面按 data-win 套固化设计值（主窗 .28 / 设置弹窗 0 / 关联弹窗 .11） */
     --float-glass: rgba(250, 250, 251, .66);
     --panel: rgba(255,255,255,.55);
     --panel-2: rgba(255,255,255,.60);
@@ -81,6 +81,15 @@
     --win-border: rgba(255,255,255,.62);
     --win-shadow: 0 1px 3px rgba(16,22,32,.02), inset 0 1px 0 rgba(255,255,255,.90), inset 0 0 0 1px rgba(0,0,0,.045);
   }
+  /* ---------- 固化默认外观（开发者模式③调定的设计）：外壳底色/弹层底色按窗口 label 区分 ----------
+     同一份 index.html 承载 主窗 main / 设置弹窗 dlg / 二级弹窗 dlg-sub，底色各不相同（开发者模式里各调了一档不透明度）；
+     底色 = 亚克力之上的卡片底色，主窗模糊 23.5px(深)/6px(浅)，弹窗不叠卡片层模糊（由系统亚克力承担） */
+  html[data-theme="dark"][data-win="main"]{ --win-glass: rgba(34,34,35,.73); --float-glass: rgba(34,34,35,.73); }
+  html[data-theme="light"][data-win="main"]{ --win-glass: rgba(250,250,250,.28); --float-glass: rgba(250,250,250,.28); }
+  html[data-theme="dark"][data-win="dlg"]{ --win-glass: rgba(34,34,35,.40); --float-glass: rgba(34,34,35,.40); }
+  html[data-theme="light"][data-win="dlg"]{ --win-glass: rgba(250,250,250,0); --float-glass: rgba(250,250,250,0); }
+  html[data-theme="dark"][data-win="dlg-sub"]{ --win-glass: rgba(34,34,35,.31); --float-glass: rgba(34,34,35,.31); }
+  html[data-theme="light"][data-win="dlg-sub"]{ --win-glass: rgba(250,250,250,.11); --float-glass: rgba(250,250,250,.11); }
   /* 浅色主题：压缩包路径 chip 与网格选中描边加深，压在近白底上也要分得清 */
   [data-theme="light"] .crumb.arc,
   [data-theme="light"] .crumb.arc.current{ color: #0a5fc0; background: rgba(10,110,220,.17); }
@@ -136,8 +145,7 @@
     width: 100%;
     height: 100%;
     background: var(--win-glass, var(--win));
-    -webkit-backdrop-filter: blur(26px) saturate(155%);
-    backdrop-filter: blur(26px) saturate(155%);
+    /* 外壳底色用固化的设计值（见 [data-win] 段）；主窗卡片层的背景模糊按主题叠在下面 */
     border-radius: var(--radius-win);
     border: 1px solid var(--win-border);
     box-shadow: var(--win-shadow);
@@ -148,6 +156,9 @@
   }
   body.win-maximized .window{ box-shadow: none; }
   .window.maximized{ border-radius: 0; }
+  /* 主窗卡片层背景模糊（深 23.5px / 浅 6px，饱和 130%）；弹窗窗口 dlg-mode 不叠，由系统亚克力承担 */
+  html[data-theme="dark"]:not(.dlg-mode) .window{ -webkit-backdrop-filter: blur(23.5px) saturate(130%); backdrop-filter: blur(23.5px) saturate(130%); }
+  html[data-theme="light"]:not(.dlg-mode) .window{ -webkit-backdrop-filter: blur(6px) saturate(130%); backdrop-filter: blur(6px) saturate(130%); }
 
   /* ---------- 窗口缩放热区（透明阴影边距内，贴着可见窗口边缘） ---------- */
   /* 窗口用系统圆角 Region 裁切，外侧透明阴影边不再接收鼠标；缩放热区贴在可见窗口边缘内侧 */
@@ -1374,6 +1385,8 @@
     padding-top: 12px;
     border-top: 1px solid var(--border);
   }
+  .about-actions{ display: flex; justify-content: center; margin-top: 12px; }
+  .about-actions .btn{ min-width: 96px; }
   .kbd-list{ display: flex; flex-direction: column; }
   .kbd-row{
     display: flex;
@@ -2331,6 +2344,7 @@
     border-color: rgba(48,209,88,.28);
     color: #30d158;
   }
+  .upd-ic.upd-spin svg{ animation: progRot 1.05s linear infinite; }
   .upd-t{ font-size: 14px; font-weight: 700; }
   .upd-s{ font-size: 12px; color: var(--text-2); margin-top: 3px; line-height: 1.5; }
   .upd-notes{
@@ -2349,6 +2363,15 @@
   .upd-actions{ display: flex; justify-content: flex-end; gap: 7px; margin-top: 12px; }
   .upd-prog{ height: 6px; border-radius: 4px; background: var(--panel-2); overflow: hidden; margin: 2px 0 4px; }
   .upd-prog i{ display: block; height: 100%; width: 0; border-radius: 4px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .18s linear; }
+  /* 检查更新中：不确定进度条（滑块来回扫） */
+  .upd-prog.upd-indet i{ width: 38% !important; transition: none; animation: updIndet 1.15s ease-in-out infinite; }
+  @keyframes updIndet{ 0%{ transform: translateX(-110%); } 100%{ transform: translateX(300%); } }
+  /* 更新弹窗统一固定尺寸：检查中 / 已是最新 / 发现新版本 / 下载进度 / 更新失败 全部同一个窗口大小，切换状态时不改窗口尺寸 */
+  html.dlg-mode #infoOverlay.upd-fixed .dialog{ height: 280px !important; }
+  html.dlg-mode #infoOverlay.upd-fixed #infoBody{ display: flex; flex-direction: column; }
+  html.dlg-mode #infoOverlay.upd-fixed #infoBody > .pv-upd-clean{ display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  html.dlg-mode #infoOverlay.upd-fixed #infoBody .upd-actions{ margin-top: auto; padding-top: 14px; }
+  html.dlg-mode #infoOverlay.upd-fixed #infoBody .upd-notes{ max-height: none; flex: 0 1 auto; min-height: 0; overflow-y: auto; }
 
   /* ---------- 拖入压缩包提示层 ---------- */
   .drop-hint{
@@ -2495,7 +2518,7 @@ html[data-theme="light"] #pwMgrOverlay .pv-pwm-count b{ color: #0a84ff; }
 #pwMgrOverlay .pv-pwm-scroll{ position: relative; margin: 0 0 12px; height: auto !important; flex-shrink: 0; }
 #pwMgrOverlay #pwmList{
     position: relative;
-    max-height: 262px; overflow-y: auto; overflow-x: hidden;
+    height: 262px; max-height: 262px; overflow-y: auto; overflow-x: hidden;
     display: flex; flex-direction: column; gap: 0; padding-right: 0 !important;
     scrollbar-width: none !important; -ms-overflow-style: none !important;
   }
@@ -2547,7 +2570,8 @@ html[data-theme="light"] #pwMgrOverlay .pv-pwm-group{ background: rgba(255,255,2
 #pwMgrOverlay .pv-pwm-ic.del:hover{ color: #ff5f63; background: rgba(255,95,99,.12); }
 html[data-theme="light"] #pwMgrOverlay .pv-pwm-ic.del:hover{ color: #e5484d; }
 #pwMgrOverlay .pv-pwm-empty{
-    padding: 30px 12px; text-align: center; color: var(--text-3); font-size: 12px;
+    height: 100%; box-sizing: border-box; padding: 12px; text-align: center; color: var(--text-3); font-size: 12px;
+    display: flex; align-items: center; justify-content: center;
     background: rgba(255,255,255,.03); border: 1px solid var(--border); border-radius: 8px;
   }
 html[data-theme="light"] #pwMgrOverlay .pv-pwm-empty{ background: rgba(255,255,255,.58); }
@@ -3477,8 +3501,8 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
   html[data-theme="dark"] .menu-pop, html[data-theme="dark"] .more-menu,
   html[data-theme="dark"] .ctx, html[data-theme="dark"] .pv-select-pop{
     background: var(--float-glass) !important;
-    -webkit-backdrop-filter: blur(9px) saturate(130%) !important;
-    backdrop-filter: blur(9px) saturate(130%) !important;
+    -webkit-backdrop-filter: blur(23.5px) saturate(130%) !important;
+    backdrop-filter: blur(23.5px) saturate(130%) !important;
     border: 1px solid rgba(255,255,255,0) !important;
     border-radius: 10px !important;
     box-shadow: 0 7.2px 18px rgba(0,0,0,.28), 0 1.2px 3.6px rgba(0,0,0,.18) !important;
@@ -3522,6 +3546,21 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
 </style>
 </head>
 <body>
+<script>
+/* 把本窗口的 label 标到 <html data-win> 上：外壳/弹层底色按窗口区分（固化的默认外观，与开发者模式③区调定值一致） */
+(function(){
+  var lb = '';
+  try {
+    var tw = window.__TAURI__;
+    lb = (tw && tw.window && tw.window.getCurrentWindow().label) || '';
+  } catch (e) {}
+  if (!lb){
+    try { lb = new URLSearchParams(location.search).get('dlg') ? 'dlg' : 'main'; } catch (e) { lb = 'main'; }
+  }
+  if (lb !== 'main' && lb !== 'dlg' && lb !== 'dlg-sub') lb = 'main';
+  document.documentElement.dataset.win = lb;
+})();
+</script>
 
 <!-- 窗口缩放热区（透明阴影边距内） -->
 <div class="win-resize n" data-dir="North"></div>
@@ -3671,11 +3710,13 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.6 2.2c-.8.5-1.2 1-1.2 1.9M12 16.7h.01"/></svg>
               <span>关于 BunnyZip</span><span class="mk">F1</span>
             </button>
+            <!-- BZ_DEV_START -->
             <div class="mi-sep"></div>
             <button class="mi" role="menuitem" data-more="menulab">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h7"/><circle cx="17" cy="14.5" r="3.5"/></svg>
-              <span>磨砂实时调参…</span><span class="mk">F9</span>
+              <span>开发者模式…</span><span class="mk">F9</span>
             </button>
+            <!-- BZ_DEV_END -->
           </div>
         </div>
       </div>
@@ -4044,6 +4085,14 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
                 </div>
                 <div class="set-ctl"><button class="btn set-btn" id="setAssocPick">选择格式…</button></div>
               </div>
+              <div class="set-row" data-keywords="检查更新 更新 版本 升级 update version 最新">
+                <span class="set-ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg></span>
+                <div class="set-txt">
+                  <span class="set-name">检查更新 <small id="setUpdVer"></small></span>
+                  <span class="set-desc">手动检查 GitHub 上是否有新版本，发现新版本可在线下载并自动安装。</span>
+                </div>
+                <div class="set-ctl"><button class="btn set-btn" id="setCheckUpd" type="button">检查更新</button></div>
+              </div>
             </div>
 
             <div class="set-empty" id="setEmpty">没有找到匹配的设置项</div>
@@ -4392,24 +4441,59 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
     if (!DLG_MODE) return;
     document.documentElement.classList.add('dlg-fit');
     clearTimeout(dlgFitPend);
+    /* 不用 requestAnimationFrame：窗口在显示前是隐藏的，隐藏页面的 rAF 不会触发，
+       会导致尺寸回调迟迟不来、窗口只能按初始尺寸露出来再跳 */
     dlgFitPend = setTimeout(function(){
-      requestAnimationFrame(function(){
-        var d = document.querySelector('.overlay.show .dialog');
-        if (!d) return;
-        var r = d.getBoundingClientRect();
-        var w = Math.round(width || r.width || 400);
-        var h = Math.ceil(r.height || 0);
-        if (w < 80 || h < 40) return;
-        var lb = 'dlg';
-        try { lb = window.__TAURI__.window.getCurrentWindow().label || 'dlg'; } catch (e) {}
-        try { window.__TAURI__.core.invoke('dialog_resize', { width: w, height: h, label: lb }); } catch (e) {}
-      });
+      var d = document.querySelector('.overlay.show .dialog');
+      if (!d) return;
+      var r = d.getBoundingClientRect();
+      var w = Math.round(width || r.width || 400);
+      var h = Math.ceil(r.height || 0);
+      if (w < 80 || h < 40) return;
+      var lb = 'dlg';
+      try { lb = window.__TAURI__.window.getCurrentWindow().label || 'dlg'; } catch (e) {}
+      try { window.__TAURI__.core.invoke('dialog_resize', { width: w, height: h, label: lb }); } catch (e) {}
+      dlgPaintNotify();
     }, 30);
+  }
+  /* 窗口以近乎透明（alpha 1）隐形显示后，等字体就绪、两帧真正画出来再通知原生显形（避免露空白磨砂框/文字重排） */
+  function dlgPaintNotify(){
+    try {
+      var fired = false;
+      function fire(){
+        if (fired) return; fired = true;
+        try {
+          var tw = window.__TAURI__;
+          if (tw && tw.core) tw.core.invoke('window_painted', { seq: 0 });
+        } catch (e) {}
+      }
+      function afterFonts(){
+        requestAnimationFrame(() => setTimeout(fire, 25));
+      }
+      var mf = (document.fonts && document.fonts.ready) ? document.fonts.ready : null;
+      if (mf && mf.then){
+        var guard = setTimeout(afterFonts, 500);
+        mf.then(function(){ clearTimeout(guard); afterFonts(); }, function(){ clearTimeout(guard); afterFonts(); });
+      } else afterFonts();
+    } catch (e) {}
+  }
+  /* 弹窗内容已渲染并完成排版：通知原生把弹窗窗口显示出来（尺寸固定的弹窗走这里） */
+  function dlgReadySoon(){
+    if (!DLG_MODE) return;
+    setTimeout(function(){
+      var lb = 'dlg';
+      try { lb = window.__TAURI__.window.getCurrentWindow().label || 'dlg'; } catch (e) {}
+      try { window.__TAURI__.core.invoke('dialog_ready', { label: lb }); } catch (e) {}
+      dlgPaintNotify();
+    }, 20);
   }
   /* 主窗口：处理独立弹窗窗口回传的按钮动作 / 输入结果 */
   function onDlgPost(msg){
     if (!msg || !msg.kind) return;
     const kind = msg.kind;
+    /* 弹窗窗口里自行切换了弹窗种类（如 设置 → 检查更新）：同步主窗口记录的当前弹窗类型，
+       否则主窗口仍以为弹窗是设置窗，关闭 / 下载进度转发等按种类判断的逻辑会失效 */
+    if (kind === '__dlgKind'){ dlgOpenKindMain = String(msg.value || ''); return; }
     if (kind === 'pwd'){
       lastPwdSaveChecked = !!msg.save;
       const r = pwdResolveMain;
@@ -4458,6 +4542,9 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
     if (kind === 'info'){
       const act = msg.act;
       if (act === 'close'){ try { closeUpdateOverlay(); } catch (e) {} return; }
+      if (act === 'updClose'){ try { closeUpdateOverlay(); } catch (e) {} return; }
+      /* 弹窗窗口里完成了手动检查：把结果同步回主窗口，后续「立即更新 / 重试」据此启动下载 */
+      if (act === 'checked'){ updAvail = msg.result || null; updInfo = null; return; }
       if (act === 'updLater'){ if (!updBusy){ try { closeUpdateOverlay(); } catch (e) {} } return; }
       if (act === 'updGo' || act === 'updRetry'){
         const r = updAvail || updInfo;
@@ -4556,7 +4643,7 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
   const ARCHIVE_BOX_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7Z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/></svg>';
   const LOCK_ICON = '<svg class="lock" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 
-  const APP_VERSION = '1.3.10-beta';
+  const APP_VERSION = '0.3.13-beta';
 
   /* ---------- 密码框：自定义显示/隐藏按钮（替代 WebView2 原生图标，暗色可见、失焦不消失） ---------- */
   const ICON_EYE = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -5033,7 +5120,9 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
     if (e.target.closest('.sidebar, .inspector, #rows, .filearea, .statusbar')) clearSelection();
   });
 
+  let dragOutJustDragged = false;
   rowsEl.addEventListener('click', (e) => {
+    if (dragOutJustDragged){ dragOutJustDragged = false; return; }
     if (e.target.closest('.rename-input')) return;
     const row = e.target.closest('.row');
     if (!row) return;
@@ -5053,6 +5142,143 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
     }
     updateSelInfo();
   });
+
+  /* ---------- 从压缩包内直接拖出文件到外部（资源管理器 / 桌面 / 其他程序） ---------- */
+  (function initDragOut(){
+    let pending = null;     // 按下但还没超过拖动阈值的行 { row, x, y }
+    let dragBusy = false;   // 一次拖出从按下到拖放结束/取消期间只跑一次
+    let dragPw = null;      // 本次会话里已验证过的压缩包密码（避免加密包每次拖出都重新询问）
+    let dragPwArchive = '';
+
+    // 禁止浏览器自带的图片/文字拖拽（否则会抢走鼠标拖动，变成 HTML5 拖拽）
+    rowsEl.addEventListener('dragstart', (e) => { e.preventDefault(); });
+
+    // 用 Pointer 事件：initMarquee（框选）会在 .filearea 的 pointerdown 上 preventDefault，
+    // 那样兼容的 mousedown/mousemove 会被浏览器压掉，所以这里直接拦截指针事件，
+    // 并阻止它继续冒泡到框选逻辑（从行上按下 = 选中/拖出，从空白处按下才是框选）。
+    rowsEl.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest && e.target.closest('.rename-input')) return;
+      const row = e.target.closest('.row');
+      if (!row) return;
+      e.stopPropagation();
+      dragOutJustDragged = false;
+      // 拖一个未选中的行：先把选中切到它（和系统文件列表行为一致）
+      if (!row.classList.contains('selected')){
+        const list = currentRows();
+        list.forEach(r => r.classList.remove('selected'));
+        row.classList.add('selected');
+        lastIndex = list.indexOf(row);
+        updateSelInfo();
+      }
+      pending = { row: row, x: e.clientX, y: e.clientY, id: e.pointerId };
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!pending || dragBusy) return;
+      if (e.pointerId !== pending.id) return;
+      if ((e.buttons & 1) === 0){ pending = null; return; }
+      const dx = e.clientX - pending.x, dy = e.clientY - pending.y;
+      if (dx * dx + dy * dy < 36) return;
+      pending = null;
+      if (!invoke || !state.archive) return;
+      const paths = currentRows().filter(r => r.classList.contains('selected')).map(r => r.dataset.path).filter(Boolean);
+      if (!paths.length) return;
+      dragOutJustDragged = true;
+      dragBusy = true;
+      dragOutPaths(paths);
+    }, true);
+
+    window.addEventListener('pointerup', (e) => {
+      if (pending && e.pointerId === pending.id) pending = null;
+    }, true);
+    window.addEventListener('pointercancel', () => { pending = null; }, true);
+
+    // 松手后处理：落点是资源管理器文件夹 / 桌面（dest 非空）时弹密码框，输对密码直接解压复制到该目录；
+    // knownPw 为已确认正确的密码（拖放来不及开始的情况），此时不再弹框直接复制。
+    async function finishAfterRelease(paths, archPath, archName, dest, knownPw, firstMsg){
+      if (!dest){ toast('请把文件拖到文件夹或桌面'); return; }
+      let pw = knownPw || null;
+      let msg = firstMsg;
+      for (let t = 0; t < 6; t++){
+        if (!pw){
+          const entered = await askPassword('输入密码', msg);
+          if (entered === null) return;
+          if (!entered){ toast('请输入密码'); continue; }
+          pw = entered;
+        }
+        try {
+          const out = await invoke('drag_out_to_folder', { paths: paths, password: pw, dest: dest });
+          dragPw = pw; dragPwArchive = archPath;
+          if (lastPwdSaveChecked && !knownPw){
+            try { await invoke('pw_save', { id: null, title: archName, password: pw }); } catch (err) {}
+          }
+          const segs = String(dest).replace(/\\/g, '/').split('/').filter(Boolean);
+          const fname = segs.length ? segs[segs.length - 1] : String(dest);
+          const cnt = (out && out.length) ? out.length : 1;
+          toast('已复制 ' + cnt + ' 个项目到「' + fname + '」');
+          return;
+        } catch (err) {
+          const s = String(err);
+          if (s.includes('密码')){ msg = '密码错误，请重新输入'; pw = null; continue; }
+          toast(s);
+          return;
+        }
+      }
+    }
+    async function dragOutPaths(paths){
+      const arch = state.archive;
+      const archPath = arch ? arch.path : '';
+      const archName = arch ? arch.name : '';
+      const enc = !!(arch && (arch.encrypted || (arch.entries || []).some(e => e.encrypted)));
+      const attempt = async (pw) => {
+        const args = { paths: paths };
+        if (pw != null) args.password = pw;
+        const r = await invoke('drag_out_entries', args);
+        if (pw != null && (r === 'dropped' || r === 'cancelled' || r === 'again')){
+          dragPw = pw; dragPwArchive = archPath;
+        }
+        return r;
+      };
+      try {
+        if (!enc){
+          await attempt(null);
+          return;
+        }
+        // 加密包：先静默试本会话里已解锁的密码 + 密码管理器里保存的密码
+        const cands = [];
+        if (dragPw && dragPwArchive === archPath) cands.push(dragPw);
+        const saved = await savedPasswordsFor(archName);
+        saved.forEach(p => { if (p && !cands.includes(p)) cands.push(p); });
+        for (const pw of cands){
+          let r = '';
+          try {
+            r = await attempt(pw);
+          } catch (err) {
+            if (!String(err).includes('密码')){ toast(String(err)); return; }
+            continue;
+          }
+          if (r === 'again'){
+            // 密码对但解压耗时导致松手时没来得及开始拖放：按松手落点直接复制
+            const rel = await invoke('drag_drop_release_target');
+            if (rel === 'cancel') return;
+            const d = (typeof rel === 'string' && rel.indexOf('dir:') === 0) ? rel.slice(4) : '';
+            await finishAfterRelease(paths, archPath, archName, d, pw, '密码错误，请重新输入');
+          }
+          return;
+        }
+        // 没有可用密码 / 候选密码都不对：不打断拖动，等拖到目标松手时再弹密码框，输完直接解压复制
+        const release = await invoke('drag_drop_release_target');
+        if (release === 'cancel') return;
+        const dest = (typeof release === 'string' && release.indexOf('dir:') === 0) ? release.slice(4) : '';
+        await finishAfterRelease(paths, archPath, archName, dest, null, cands.length ? '密码错误，请重新输入' : '该压缩包已加密，请输入密码');
+      } catch (err) {
+        toast(String(err));
+      } finally {
+        dragBusy = false;
+      }
+    }
+  })();
 
   // 表头排序
   const tableHead = document.querySelector('.table-head');
@@ -6240,6 +6466,14 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
           el.addEventListener('click', (e) => {
             e.stopPropagation();
             if (el.classList.contains('disabled')){ closeAllMenus(); return; }
+            /* 勾选类菜单项（列显示 / 视图开关）：点完保持菜单打开，可连续勾选多项；
+               其它动作项点完立即收起菜单 */
+            const sticky = !!(it.toggle || it.toggleCol || it.toggleView);
+            if (sticky){
+              runAction(it);
+              refreshChecks();
+              return;
+            }
             closeAllMenus();
             runAction(it);
           });
@@ -7564,6 +7798,7 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
       });
     }
     infoOverlay.classList.add('show');
+    dlgReadySoon();
   }
   document.getElementById('infoClose').addEventListener('click', () => {
     if (DLG_MODE){ dlgPost({ kind: 'info', act: 'close' }); return; }
@@ -7676,6 +7911,7 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
     requestAnimationFrame(() => updateThemeSegInd(true));
     refreshCtxState();
     refreshAssocState();
+    dlgReadySoon();
   }
   function closeSettings(){
     if (DLG_MODE){
@@ -8524,6 +8760,7 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
     scanListEl.innerHTML = '';
     scanSummaryEl.textContent = '正在扫描 ' + state.archive.name + ' …';
     scanOverlay.classList.add('show');
+    dlgReadySoon();
     let r = null;
     try { r = await invoke('scan_archive'); }
     catch (e) { scanSummaryEl.textContent = '扫描失败：' + String(e); return; }
@@ -8573,6 +8810,8 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
   }
   const ICON_UP_OK = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m8 12.5 2.7 2.7L16 9.8"/></svg>';
   const ICON_UP_NEW = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m0 0 4.5-4.5M12 14 7.5 9.5M4 19.5h16"/></svg>';
+  /* 检查更新中：圆圈加载图标（与 7Z 压缩进度里的旋转圆圈同款） */
+  const ICON_UP_SPIN = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3a9 9 0 1 1-6.4 2.6"/></svg>';
   /* ---------- 自动更新（GitHub Releases） ---------- */
   let updBusy = false;
   let updInfo = null;
@@ -8606,11 +8845,10 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
   }
   const GH_ICON_SVG = '<svg class="gh-ic" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.73.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.62.07-.62 1 .07 1.53 1.06 1.53 1.06.9 1.57 2.36 1.12 2.94.85.09-.66.35-1.12.63-1.37-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.38 9.38 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.8-4.57 5.06.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.81 0 .27.18.59.69.49A10.26 10.26 0 0 0 22 12.25C22 6.58 17.52 2 12 2Z"/></svg>';
   const ghPageBtnHtml = '<button class="btn pv-gh-btn" id="updPage" type="button">' + GH_ICON_SVG + '<span>GitHub发布页</span></button>';
-  function renderUpdateAvailable(r){
-    updAvail = r;
+  function updAvailHtml(r){
     const cur = r.current || APP_VERSION;
     const sizeTxt = r.asset_size ? ' · 安装包 ' + updSize(r.asset_size) : '';
-    const html =
+    return (
       '<div class="pv-upd-clean">' +
       '<div class="upd"><div class="upd-ic">' + ICON_UP_NEW + '</div>' +
         '<div><div class="upd-t">发现新版本 ' + esc(r.latest) + '</div>' +
@@ -8625,7 +8863,53 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
           ? '<button class="btn primary" id="updGo">立即更新</button>'
           : '<button class="btn primary" id="updPage2">前往下载</button>') +
       '</div>' +
-      '</div>';
+      '</div>'
+    );
+  }
+  function updLatestHtml(r){
+    const note = (r && r.configured)
+      ? 'GitHub 上最新版本为 v' + esc(r.latest || APP_VERSION) + '，当前已是最新版本。'
+      : 'GitHub 仓库还没有发布 Release，当前版本 ' + esc(APP_VERSION) + ' 暂时无需更新。';
+    return (
+      '<div class="pv-upd-clean">' +
+      '<div class="upd"><div class="upd-ic ok">' + ICON_UP_OK + '</div>' +
+        '<div><div class="upd-t">当前已是最新版本</div>' +
+        '<div class="upd-s">BunnyZip ' + esc(r && r.current ? r.current : APP_VERSION) + '</div></div>' +
+      '</div>' +
+      '<div class="about-note">' + note + '</div>' +
+      (r && r.url ? '<div class="upd-actions">' + ghPageBtnHtml + '</div>' : '') +
+      '</div>'
+    );
+  }
+  function updCheckingHtml(){
+    return (
+      '<div class="pv-upd-clean">' +
+      '<div class="upd"><div class="upd-ic upd-spin">' + ICON_UP_SPIN + '</div>' +
+        '<div><div class="upd-t">正在检查更新…</div>' +
+        '<div class="upd-s">正在连接 GitHub 获取最新版本信息</div></div>' +
+      '</div>' +
+      '<div class="upd-prog upd-indet"><i></i></div>' +
+      '</div>'
+    );
+  }
+  function updCheckFailHtml(msg){
+    return (
+      '<div class="pv-upd-clean">' +
+      '<div class="upd"><div class="upd-ic">' + ICON_UP_NEW + '</div>' +
+        '<div><div class="upd-t">检查更新失败</div>' +
+        '<div class="upd-s">' + esc(msg || '未知错误') + '</div></div>' +
+      '</div>' +
+      '<div class="about-note">请检查网络连接或代理设置后重试。</div>' +
+      '<div class="upd-actions">' +
+        '<button class="btn" id="updClose">关闭</button>' +
+        '<button class="btn primary" id="updRecheck">重试</button>' +
+      '</div>' +
+      '</div>'
+    );
+  }
+  function renderUpdateAvailable(r){
+    updAvail = r;
+    const html = updAvailHtml(r);
     showResult('软件更新', html, 420);
     const q = (id) => document.getElementById(id);
     if (q('updLater')) q('updLater').addEventListener('click', () => { if (!updBusy) infoOverlay.classList.remove('show'); });
@@ -8700,27 +8984,17 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
   async function checkForUpdates(silent){
     if (!invoke){ if (!silent) toast('需要在应用内运行'); return; }
     if (updBusy) return;
+    if (!silent){
+      /* 手动检查：先把弹窗打开显示「正在检查更新…」，检查请求与结果渲染都在弹窗窗口里完成，
+         不再等网络请求返回才弹窗（否则慢网/代理下会像点了没反应） */
+      dlgWinOpen('info', 420, 200, { variant: 'updateCheck', width: 420 });
+      return;
+    }
     let r = null;
     try { r = await invoke('check_update'); }
-    catch (e) { if (!silent) toast('检查更新失败：' + String(e)); return; }
-    if (r && r.has_update){ renderUpdateAvailable(r); return; }
+    catch (e) { return; }
     if (r) updAvail = r;
-    if (silent) return;
-    const note = (r && r.configured)
-      ? 'GitHub 上最新版本为 v' + esc(r.latest || APP_VERSION) + '，当前已是最新版本。'
-      : 'GitHub 仓库还没有发布 Release，当前版本 ' + esc(APP_VERSION) + ' 暂时无需更新。';
-    const html =
-      '<div class="pv-upd-clean">' +
-      '<div class="upd"><div class="upd-ic ok">' + ICON_UP_OK + '</div>' +
-        '<div><div class="upd-t">当前已是最新版本</div>' +
-        '<div class="upd-s">BunnyZip ' + esc(r && r.current ? r.current : APP_VERSION) + '</div></div>' +
-      '</div>' +
-      '<div class="about-note">' + note + '</div>' +
-      (r && r.url ? '<div class="upd-actions">' + ghPageBtnHtml + '</div>' : '') +
-      '</div>';
-    showResult('检查更新', html);
-    const btn = document.getElementById('updPage');
-    if (btn) btn.addEventListener('click', () => openExternal(r.url));
+    if (r && r.has_update){ pendingUpdateInfo = r; flushPendingUpdate(); }
   }
   let updAutoAttempts = 0;
   /* 自动更新提示排队：启动时若正弹出文件关联/设置等其他弹窗（安装后首次启动的 --assoc-setup），
@@ -9340,7 +9614,23 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
     extracting = true;
     let mode = 'overwrite';
     const stripRoot = (opts && opts.stripRoot) || null;
+    let pw = password == null ? null : password;
+    let saved = null, si = 0;
     try {
+      /* 加密包先在开进度窗之前确定密码：没密码/密码错时直接问，不让进度窗先冲到 99% 再弹密码框 */
+      if (pw == null && state.archive && (state.archive.encrypted || (state.archive.entries || []).some(e => e.encrypted))){
+        saved = await savedPasswordsFor(state.archive.name);
+        if (saved.length){ pw = saved[0]; si = 1; }
+        else {
+          await progwin.promptShow();
+          const entered = await askPassword('输入密码', '该压缩包已加密，请输入密码');
+          if (entered === null){ extracting = false; await ensureMainVisible(); toast('已取消解压'); return; }
+          if (lastPwdSaveChecked){
+            try { await invoke('pw_save', { id: null, title: state.archive.name, password: entered }); } catch (err) {}
+          }
+          pw = entered;
+        }
+      }
       let hits = [];
       try { hits = await invoke('extract_conflicts', { dest, paths: entries || null, stripRoot }); } catch (err) { hits = []; }
       if (hits && hits.length){
@@ -9359,12 +9649,6 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
       dest,
       theme: resolveTheme(appSettings.theme),
     });
-    let pw = password == null ? null : password;
-    let saved = null, si = 0;
-    if (pw == null){
-      saved = await savedPasswordsFor(state.archive.name);
-      if (saved.length){ pw = saved[0]; si = 1; }
-    }
     try {
       for (let attempt = 0; ; attempt++){
         try {
@@ -11107,8 +11391,41 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
     function dlgHideAllOverlays(){
       document.querySelectorAll('.overlay.show').forEach(function(ov){ ov.classList.remove('show'); });
     }
+    let dlgUpdChecking = false;
+    /* 弹窗窗口内的手动检查更新：先显示「正在检查更新…」，请求返回后原地换成结果（不再等网络返回才弹窗） */
+    async function dlgRunUpdateCheck(){
+      if (dlgUpdChecking) return;
+      dlgUpdChecking = true;
+      function show(title, html, fit){
+        infoTitle.textContent = title;
+        infoBody.innerHTML = html;
+        infoBody.scrollTop = 0;
+        if (!infoOverlay.classList.contains('show')) infoOverlay.classList.add('show');
+        dlgBindInfoActions();
+        dlgFit(fit || 420);
+      }
+      show('检查更新', updCheckingHtml());
+      let r = null, err = '';
+      try { r = await invoke('check_update'); }
+      catch (e) { err = String((e && e.message) || e); }
+      dlgUpdChecking = false;
+      if (!infoOverlay.classList.contains('show')) return; /* 检查期间用户已关掉弹窗 */
+      if (err){
+        show('检查更新', updCheckFailHtml(err));
+        var rb = document.getElementById('updRecheck');
+        if (rb) rb.addEventListener('click', function(e){ e.preventDefault(); dlgRunUpdateCheck(); });
+        return;
+      }
+      try { dlgPost({ kind: 'info', act: 'checked', result: r || {} }); } catch (e) {}
+      if (r && r.has_update){
+        show('软件更新', updAvailHtml(r));
+      } else {
+        show('检查更新', updLatestHtml(r));
+      }
+    }
     function dlgOpenInfo(payload){
       payload = payload || {};
+      if (payload.variant === 'updateCheck'){ dlgRunUpdateCheck(); return; }
       if (payload.variant === 'shortcuts'){ showInfo('shortcuts'); return; }
       if (payload.variant === 'about'){ showInfo('about'); dlgFit(400); return; }
       infoTitle.textContent = payload.title || '';
@@ -11228,7 +11545,10 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
       dlgKindNow = kind;
       dlgPayload = payload || null;
       document.documentElement.classList.remove('dlg-fit');
-      if (changed) dlgHideAllOverlays();
+      if (changed){
+        dlgHideAllOverlays();
+        try { dlgPost({ kind: '__dlgKind', value: kind }); } catch (e) {}
+      }
       if (kind === 'settings'){ try { openSettings(); } catch (e) {} return; }
       if (kind === 'pwMgr'){ try { openPwMgr(); } catch (e) {} return; }
       if (kind === 'assoc'){ try { openAssocDialog({ title: (payload && payload.title) || '文件关联' }); } catch (e) {} return; }
@@ -11297,6 +11617,17 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
         });
       }
     } catch (e) {}
+    /* 设置弹窗（系统集成页）里的「检查更新」按钮：复用当前弹窗窗口切到检查更新 */
+    try {
+      var setChk = document.getElementById('setCheckUpd');
+      if (setChk) setChk.addEventListener('click', function(e){
+        e.preventDefault();
+        e.stopPropagation();
+        dlgWinOpen('info', 420, 200, { variant: 'updateCheck', width: 420 });
+      });
+      var setVer = document.getElementById('setUpdVer');
+      if (setVer) setVer.textContent = '当前 v' + APP_VERSION;
+    } catch (e) {}
     /* Esc 关闭当前弹窗（等同点右上角 X / 取消） */
     document.addEventListener('keydown', function(e){
       if (e.key !== 'Escape' || e.isComposing) return;
@@ -11322,20 +11653,63 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
         });
       }
     } catch (e) {}
+    /* 页面已渲染完成：通知原生把隐藏着的主窗口隐形显示出来，等字体就绪 + 首屏真正画出来再显形（不先透出桌面/空白框） */
+    try {
+      if (window.__TAURI__ && window.__TAURI__.core){
+        window.__TAURI__.core.invoke('main_ready');
+        var mFired = false;
+        var mFire = function(){
+          if (mFired) return; mFired = true;
+          try { window.__TAURI__.core.invoke('window_painted', { seq: 0 }); } catch (e) {}
+        };
+        var mAfter = function(){
+          requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(mFire, 60)));
+        };
+        var mGo = function(){
+          var fcpSeen = false;
+          try {
+            var pe = performance.getEntriesByType ? performance.getEntriesByType('paint') : [];
+            for (var i = 0; i < pe.length; i++) if (pe[i].name === 'first-contentful-paint') fcpSeen = true;
+          } catch (e) {}
+          if (fcpSeen){ mAfter(); return; }
+          var po = null;
+          try {
+            if (window.PerformanceObserver){
+              po = new PerformanceObserver(function(list){
+                try {
+                  var es = list.getEntries();
+                  for (var i = 0; i < es.length; i++) if (es[i].name === 'first-contentful-paint'){ if (po) po.disconnect(); mAfter(); return; }
+                } catch (e) {}
+              });
+              po.observe({ type: 'paint', buffered: true });
+            }
+          } catch (e) {}
+          setTimeout(function(){ if (po){ try { po.disconnect(); } catch (e) {} } mAfter(); }, 900);
+        };
+        var mf = (document.fonts && document.fonts.ready) ? document.fonts.ready : null;
+        if (mf && mf.then){
+          var mguard = setTimeout(mGo, 800);
+          mf.then(function(){ clearTimeout(mguard); mGo(); }, function(){ clearTimeout(mguard); mGo(); });
+        } else mGo();
+      }
+    } catch (e) {}
   }
 </script>
 
+<!-- BZ_DEV_START -->
 <script>
-/* ================= 菜单磨砂调参接收端（独立窗口 menulab 通过 menu-lab-sync 驱动） ================= */
+/* ================= 开发者模式接收端（独立窗口 menulab 通过 menu-lab-sync 驱动；发布包会剔除） ================= */
 (function(){
+  if (window.__menuLabInstalled) return;
+  function devStart(){
   if (window.__menuLabInstalled) return;
   window.__menuLabInstalled = true;
   const LS_KEY = '__bzMenuLabParamsV1';
   const TP_KEY = '__bzMenuLabTargetsV1';
   const WG_KEY = '__bzWinGlassLabV1';
   const DEFAULTS = {
-    dark:  { r:34,  g:34,  b:35,  a:0.61, bl:9,  st:130, bd:0.00, rd:10, sh:1.0 },
-    light: { r:250, g:250, b:251, a:0.66, bl:6,  st:130, bd:0.00, rd:10, sh:1.0 }
+    dark:  { r:34,  g:34,  b:35,  a:0.93, bl:23.5, st:130, bd:0.00, rd:4, sh:1.0 },
+    light: { r:250, g:250, b:250, a:0.35, bl:6,    st:130, bd:0.00, rd:4, sh:1.0 }
   };
   function clone(o){ return JSON.parse(JSON.stringify(o)); }
   function mergeSet(base, patch){
@@ -11384,8 +11758,22 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
       '  -webkit-backdrop-filter: blur(' + c.bl + 'px) saturate(' + c.st + '%) !important;\n' +
       '  backdrop-filter: blur(' + c.bl + 'px) saturate(' + c.st + '%) !important;\n' +
       '  border: 1px solid ' + (t === 'dark' ? 'rgba(255,255,255,' : 'rgba(15,23,42,') + (+c.bd).toFixed(2) + ') !important;\n' +
-      '  border-radius: ' + c.rd + 'px !important;\n' +
+      '  border-radius: ' + snapRd(c.rd) + 'px !important;\n' +
       '  box-shadow: ' + shadowFor(t, c) + ' !important;\n}';
+  }
+  /* 窗口圆角只有系统 DWM 三档（0=直角 / 4=小圆角 / 8=标准圆角，8px 与 ROUND 一致）；
+     页面外框圆角吸附到同一档，使窗口轮廓只有一层圆角（之前页面 10px 与系统 8px 错位会露出两层弧线） */
+  function snapRd(v){ v = +v || 0; return v < 2 ? 0 : (v < 6 ? 4 : 8); }
+  let lastShape = -1;
+  function applyShape(rd){
+    const s = snapRd(rd);
+    if (s === lastShape) return;
+    lastShape = s;
+    try { invokeSafe('window_shape_lab', { label: myLabel, rd: s }); } catch (e) {}
+  }
+  /* 全局参数（全部窗口统一联动）只有被用户调过（localStorage 有记录）才生效，否则保持各窗口默认外观 */
+  function globalActive(){
+    try { return !!localStorage.getItem(LS_KEY); } catch (e) { return false; }
   }
   function applyStyleOnly(){
     if (!styleEl){
@@ -11393,11 +11781,85 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
       styleEl.id = '__menuLabStyle';
       (document.body || document.documentElement).appendChild(styleEl);
     }
-    const lp = TP[myLabel] || P;
+    const lp = TP[myLabel] || (globalActive() ? P : null);
+    if (!lp){ styleEl.textContent = ''; applyShape(4); return; }
+    const d = lp.dark, l = lp.light;
+    const curTheme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+    applyShape((curTheme === 'light' ? l : d).rd);
+    /* 窗口外框描边浓度：在固化默认描边（深 .17 / 浅 .62）基础上叠加 bd；
+       ③ 区拖「边框浓度」时主窗 / 弹窗 / 菜单小窗 / 进度小窗 / 页内弹层都会跟着变 */
+    const bdDark = Math.min(1, 0.17 + (+d.bd || 0)).toFixed(2);
+    const bdLight = Math.min(1, 0.62 + (+l.bd || 0)).toFixed(2);
     styleEl.textContent =
-      ':root{ --float-glass: ' + bgStr(lp.dark) + ' !important; }\n' +
-      'html[data-theme="light"]{ --float-glass: ' + bgStr(lp.light) + ' !important; }\n' +
+      'html[data-theme="dark"]{ --float-glass: ' + bgStr(d) + ' !important; --win-glass: ' + bgStr(d) + ' !important; --radius-win: ' + snapRd(d.rd) + 'px !important; --win-border: rgba(255,255,255,' + bdDark + ') !important; }\n' +
+      'html[data-theme="light"]{ --float-glass: ' + bgStr(l) + ' !important; --win-glass: ' + bgStr(l) + ' !important; --radius-win: ' + snapRd(l.rd) + 'px !important; --win-border: rgba(255,255,255,' + bdLight + ') !important; }\n' +
+      /* 主窗页面卡片层的模糊（弹窗窗口 dlg-mode 由系统亚克力承担，不叠背景模糊） */
+      'html[data-theme="dark"]:not(.dlg-mode) .window{ -webkit-backdrop-filter: blur(' + d.bl + 'px) saturate(' + d.st + '%) !important; backdrop-filter: blur(' + d.bl + 'px) saturate(' + d.st + '%) !important; }\n' +
+      'html[data-theme="light"]:not(.dlg-mode) .window{ -webkit-backdrop-filter: blur(' + l.bl + 'px) saturate(' + l.st + '%) !important; backdrop-filter: blur(' + l.bl + 'px) saturate(' + l.st + '%) !important; }\n' +
       ruleFor('dark', lp) + '\n' + ruleFor('light', lp);
+  }
+
+  /* ---------- 内部层（内块白底 / 次级块 / 按钮输入 / 文字对比）：系数 1=原始外观，0=全透明 ---------- */
+  const LY_KEY = '__bzMenuLabLayersV1';
+  const LDEF = { dark: { ic:1, is:1, ib:1, it:0 }, light: { ic:1, is:1, ib:1, it:0 } };
+  const LCOL = {
+    dark:  { panel:[255,255,255,.055], panel2:[255,255,255,.075], sidebar:[255,255,255,.028], hover:[255,255,255,.065],
+             pop:[8,8,10,.94], win:[0,0,0,.72], tb:[255,255,255,.075], side:[255,255,255,.04], text:['#eceef2','#c7cdd7','#a1a9b5'] },
+    light: { panel:[255,255,255,.55],  panel2:[255,255,255,.60],  sidebar:[255,255,255,.36],  hover:[0,0,0,.055],
+             pop:[250,251,253,.94], win:[252,253,255,.76], tb:[15,23,42,.10], side:[255,255,255,.18], text:['#15171c','#4b5260','#6f7784'] }
+  };
+  let lyStyle = null;
+  function loadLY(){ try { const j = JSON.parse(localStorage.getItem(LY_KEY) || 'null'); return (j && typeof j === 'object') ? j : null; } catch (e) { return null; } }
+  function effLY(){
+    const ly = loadLY(); if (!ly) return null;
+    const t = ly.t || {};
+    let p = t[myLabel] || null;
+    if (!p && myLabel.indexOf('progress-') === 0) p = t['progress'] || null;
+    if (!p) p = ly.all || null;
+    return p;
+  }
+  function mixHex(hex, tgt, k){
+    const n = parseInt(hex.slice(1), 16);
+    const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    const m = (c, t) => Math.round(c + (t - c) * k);
+    return 'rgb(' + m(r, tgt[0]) + ',' + m(g, tgt[1]) + ',' + m(b, tgt[2]) + ')';
+  }
+  function applyLayers(){
+    if (!lyStyle){
+      lyStyle = document.createElement('style');
+      lyStyle.id = '__bzLayerStyle';
+      (document.body || document.documentElement).appendChild(lyStyle);
+    }
+    const pair = effLY();
+    if (!pair){ lyStyle.textContent = ''; return; }
+    const cl = (v) => Math.max(0, Math.min(1, v));
+    const rgba = (c, k) => 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + cl(c[3] * k).toFixed(3) + ')';
+    let css = '';
+    ['dark','light'].forEach((th) => {
+      const v = Object.assign({}, LDEF[th], pair[th] || {});
+      const b = LCOL[th];
+      const sel = 'html[data-theme="' + th + '"]';
+      css += sel + '{' +
+        '--panel:' + rgba(b.panel, v.ic) + ';' +
+        '--pop:' + rgba(b.pop, v.ic) + ';' +
+        '--panel-2:' + rgba(b.panel2, v.is) + ';' +
+        '--sidebar:' + rgba(b.sidebar, v.is) + ';' +
+        '--win:' + rgba(b.win, v.is) + ';' +
+        '--hover:' + rgba(b.hover, v.ib) + ';' +
+        '--tb-hover-bg:' + rgba(b.tb, v.ib) + ';' +
+        '}\n';
+      css += sel + ' #settingsOverlay .set-side{ background: ' + rgba(b.side, v.is) + ' !important; }\n';
+      if (th === 'light' && Math.abs(v.ib - 1) > 1e-4){
+        css += sel + ' .btn:not(.primary):not(.danger){ background: rgba(255,255,255,' + cl(v.ib).toFixed(3) + ') !important; }\n';
+        css += sel + ' .btn:not(.primary):not(.danger):hover{ background: rgba(237,240,245,' + cl(.95 * v.ib).toFixed(3) + ') !important; }\n';
+      }
+      if (v.it > 1e-3){
+        const tgt = th === 'dark' ? [255,255,255] : [0,0,0];
+        const k = cl(v.it) * .5;
+        css += sel + '{--text:' + mixHex(b.text[0], tgt, k) + ';--text-2:' + mixHex(b.text[1], tgt, k) + ';--text-3:' + mixHex(b.text[2], tgt, k) + ';}\n';
+      }
+    });
+    lyStyle.textContent = css;
   }
 
   function invokeSafe(cmd, args){
@@ -11456,6 +11918,19 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
           const b = document.getElementById('btnMore');
           if (b && b.offsetParent !== null){ b.click(); return; }
         }
+        if (mk === 'viewSub'){
+          /* 开发者模式选中「菜单小窗 2（子菜单）」：打开 视图 菜单并展开它的第一个子菜单（列设置） */
+          const vb = document.querySelector('.menu-root[data-menu="view"]');
+          if (vb && vb.offsetParent !== null){
+            vb.click();
+            setTimeout(() => {
+              if (!window.__bzHostSub) return;
+              const item = document.querySelector('.menu-pop.show .mi[data-sub-id]');
+              if (item) window.__bzHostSub.open(item.dataset.subId, item);
+            }, 90);
+            return;
+          }
+        }
         if (mk !== 'more' && mk !== 'ctx'){
           const btn = document.querySelector('.menu-root[data-menu="' + mk + '"]');
           if (btn && btn.offsetParent !== null){ btn.click(); return; }
@@ -11497,14 +11972,25 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
 
     if (p.kind === 'reset'){
       P = clone(DEFAULTS); TP = {}; WG = defWg();
-      try { localStorage.removeItem(LS_KEY); localStorage.removeItem(TP_KEY); localStorage.removeItem(WG_KEY); } catch (e) {}
-      if (styleEl) styleEl.textContent = '';
+      try { localStorage.removeItem(LS_KEY); localStorage.removeItem(TP_KEY); localStorage.removeItem(WG_KEY); localStorage.removeItem(LY_KEY); } catch (e) {}
+      applyStyleOnly();
+      applyLayers();
       window.__menuLabActive = !!p.active;
       return;
     }
     if (p.kind === 'wg'){
       if (p.wg) WG = Object.assign(WG, p.wg);
       try { localStorage.setItem(WG_KEY, JSON.stringify(WG)); } catch (e) {}
+      return;
+    }
+    if (p.kind === 'layers'){
+      const ly = loadLY() || {}; ly.t = ly.t || {};
+      if (p.scope === 'clearTargets'){ ly.t = {}; }
+      else if (p.scope === 'label' && p.remove){ if (p.target) delete ly.t[p.target]; }
+      else if (p.scope === 'all' && p.pair){ ly.all = clone(p.pair); }
+      else if (p.scope === 'label' && p.target && p.pair){ ly.t[p.target] = clone(p.pair); }
+      try { localStorage.setItem(LY_KEY, JSON.stringify(ly)); } catch (e) {}
+      applyLayers();
       return;
     }
     if (p.kind === 'params'){
@@ -11534,7 +12020,7 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
       }
       const cs = getComputedStyle(probeEl);
       invokeSafe('menu_lab_broadcast', { payload: {
-        kind: 'probeBack', from: myLabel,
+        kind: 'probeBack', from: myLabel, t: Date.now(),
         theme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
         bf: cs.backdropFilter || cs.webkitBackdropFilter || 'none',
         bg: cs.backgroundColor || ''
@@ -11552,7 +12038,7 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
   } catch (e) {}
 
   window.addEventListener('storage', (e) => {
-    if (e.key === LS_KEY || e.key === TP_KEY || e.key === null){ loadSaved(); applyStyleOnly(); }
+    if (e.key === LS_KEY || e.key === TP_KEY || e.key === LY_KEY || e.key === null){ loadSaved(); applyStyleOnly(); applyLayers(); }
   });
 
   window.__toggleMenuLab = function(openIt){
@@ -11571,11 +12057,34 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
   }, true);
 
   if (localStorage.getItem(LS_KEY) || TP[myLabel]) applyStyleOnly();
+  /* 深浅主题切换时按当前主题的 rd 重新同步系统圆角档位（深/浅两套 rd 可以不同） */
+  try {
+    new MutationObserver(() => applyStyleOnly()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  } catch (e) {}
+  applyLayers();
   if (WG.enabled){
     try { invokeSafe('window_glass_lab', { r: WG.r|0, g: WG.g|0, b: WG.b|0, a: +WG.a, enabled: true }); } catch (e) {}
   }
+  }
+  function devHideEntry(){
+    try {
+      const items = document.querySelectorAll('[data-more="menulab"]');
+      items.forEach(el => {
+        const prev = el.previousElementSibling;
+        if (prev && prev.classList && prev.classList.contains('mi-sep')) prev.style.display = 'none';
+        el.style.display = 'none';
+      });
+    } catch (e) {}
+  }
+  try {
+    const t = window.__TAURI__;
+    if (t && t.core && t.core.invoke){
+      t.core.invoke('devmode_enabled').then(function(on){ if (on) devStart(); else devHideEntry(); }).catch(devHideEntry);
+    } else devHideEntry();
+  } catch (e) { devHideEntry(); }
 })();
 </script>
+<!-- BZ_DEV_END -->
 
 <script>
 /* ================= 原生亚克力菜单宿主桥接（菜单改由独立系统亚克力窗口显示） ================= */
@@ -11600,9 +12109,12 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
     if (isActivePoint(s1, e.clientX, e.clientY)) clearIdle(); else armIdle();
   }, true);
 
+  let invChain = Promise.resolve();
   function inv(cmd, args){
     if (!hasTauri) return;
-    try { tw.core.invoke(cmd, args || {}); } catch (e) {}
+    try {
+      invChain = invChain.then(() => tw.core.invoke(cmd, args || {})).catch(() => {});
+    } catch (e) {}
   }
   function themeNow(){ return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'; }
   function collect(el, clone){
@@ -11713,7 +12225,9 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
     if (!s.open || !s.el) return;
     const b = build(s.el);
     s.origs = b.origs;
-    inv('menu_pop_present', { slot, from: myLabel, x: s.x, y: s.y, w: s.w, h: s.h, html: b.html, theme: themeNow() });
+    const glass = !document.documentElement.classList.contains('pv-no-glass');
+    /* soft=true：同位置/同尺寸原地换内容（如勾选后刷新对勾），原生侧不再“藏起来再显示”，避免整块菜单闪一下 */
+    inv('menu_pop_present', { slot, from: myLabel, x: s.x, y: s.y, w: s.w, h: s.h, html: b.html, theme: themeNow(), glass, soft: true });
   }
   function onHostEvent(p){
     if (!p || typeof p !== 'object') return;

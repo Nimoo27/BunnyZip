@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>磨砂实时调参台</title>
+<title>开发者模式</title>
 <style>
   * { box-sizing: border-box; user-select: none; }
   html, body {
@@ -108,11 +108,11 @@
   <div class="titlebar" id="titlebar">
     <div class="ttl">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="9"/></svg>
-      <span>磨砂实时调参台（按住此栏拖动）</span>
+      <span>开发者模式（按住此栏拖动）</span>
     </div>
     <div class="tb-btns">
       <button class="tb-btn on" id="btnTop" title="窗口始终置顶，方便边点菜单边看效果">置顶</button>
-      <button class="tb-btn close" id="btnClose" title="关闭调参台（恢复菜单 1 秒自动收起）">✕</button>
+      <button class="tb-btn close" id="btnClose" title="关闭开发者模式（恢复菜单 1 秒自动收起）">✕</button>
     </div>
   </div>
   <div class="body">
@@ -161,10 +161,10 @@
         <div class="fld" data-f="r"><label>底色 R</label><input type="range" min="0" max="255" step="1"><input type="number" min="0" max="255" step="1"></div>
         <div class="fld" data-f="g"><label>底色 G</label><input type="range" min="0" max="255" step="1"><input type="number" min="0" max="255" step="1"></div>
         <div class="fld" data-f="b"><label>底色 B</label><input type="range" min="0" max="255" step="1"><input type="number" min="0" max="255" step="1"></div>
-        <div class="fld" data-f="rd"><label>圆角</label><input type="range" min="0" max="24" step="1"><input type="number" min="0" max="24" step="1"><span class="unit">px</span></div>
+        <div class="fld" data-f="rd"><label>窗口圆角</label><input type="range" min="0" max="8" step="4"><input type="number" min="0" max="8" step="4"><span class="unit">px</span></div>
         <div class="fld" data-f="bd"><label>边框浓度</label><input type="range" min="0" max="0.5" step="0.01"><input type="number" min="0" max="0.5" step="0.01"></div>
-        <div class="fld" data-f="sh"><label>阴影强度</label><input type="range" min="0" max="3" step="0.05"><input type="number" min="0" max="3" step="0.05"></div>
       </div>
+      <div class="hint" style="margin-top:-2px">窗口圆角只支持系统三档：<b>0 = 直角</b>、<b>4 = 小圆角</b>、<b>8 = 标准圆角</b>（与 Windows 系统窗口圆角一致）；已统一作用于主窗 / 弹窗 / 进度小窗 / 菜单小窗，不会再出现页面+系统两层圆角。窗口外阴影由 Windows 系统绘制，没有强度接口，已移除阴影滑块。</div>
       <div class="swatch-row">
         <div class="swatch" id="swatchBox"></div>
         <div class="swatch-info" id="swatchInfo"></div>
@@ -179,7 +179,7 @@
 
     <!-- ④ 窗口亚克力底色 -->
     <div class="card">
-      <details id="wgDetails">
+      <details id="wgDetails" open>
         <summary>窗口本身的亚克力底色（所有窗口联动）</summary>
         <div style="margin-top:8px">
           <label class="chk"><input type="checkbox" id="wgOn"> 启用窗口底色覆盖（取消勾选恢复原状）</label>
@@ -187,14 +187,29 @@
           <div class="fld" data-wf="g"><label>底色 G</label><input type="range" min="0" max="255" step="1"><input type="number" min="0" max="255" step="1"></div>
           <div class="fld" data-wf="b"><label>底色 B</label><input type="range" min="0" max="255" step="1"><input type="number" min="0" max="255" step="1"></div>
           <div class="fld" data-wf="a"><label>不透明度</label><input type="range" min="0" max="1" step="0.01"><input type="number" min="0" max="1" step="0.01"></div>
-          <div class="hint">调低不透明度（alpha）会让窗口本体更透，透出后面的桌面/壁纸。</div>
+          <div class="hint">这里是整窗系统亚克力层（透出桌面的模糊底）的底色与不透明度：调低 alpha 会真正让窗口更透；调到 0 只留系统模糊底，不再叠色。第③区的不透明度管的是页面卡片那一层。</div>
         </div>
       </details>
     </div>
 
-    <!-- ⑤ 导出与重置 -->
+    <!-- ⑤ 内部层（白底块 / 按钮 / 文字对比） -->
     <div class="card">
-      <div class="sec-hd">导出参数与重置</div>
+      <div class="sec-hd">⑤ 内部层（白底块 / 按钮 / 文字对比） <span class="sub">1.0 = 原始外观</span></div>
+      <div class="hint" style="margin-top:0">外壳已是纯亚克力（第③区管外壳的额外覆盖）；这里调窗口里面的白色块与文字：<b>0 = 全透明</b>，<b>1.0 = 原始</b>，<b>大于 1 更实</b>。跟随上面页签（深/浅）和①选中的窗口；选「全部窗口」拖动时会清掉各窗口的单独设置。</div>
+      <div id="layerSliders" style="margin-top:8px">
+        <div class="fld" data-lf="ic"><label>内块白底</label><input type="range" min="0" max="1.5" step="0.01"><input type="number" min="0" max="1.5" step="0.01"></div>
+        <div class="fld" data-lf="is"><label>次级块</label><input type="range" min="0" max="1.5" step="0.01"><input type="number" min="0" max="1.5" step="0.01"></div>
+        <div class="fld" data-lf="ib"><label>按钮/输入</label><input type="range" min="0" max="1.5" step="0.01"><input type="number" min="0" max="1.5" step="0.01"></div>
+        <div class="fld" data-lf="it"><label>文字对比</label><input type="range" min="0" max="1" step="0.01"><input type="number" min="0" max="1" step="0.01"></div>
+      </div>
+      <div class="row-btns">
+        <button class="btn" id="btnResetLayerTab">本页签内部层恢复默认</button>
+      </div>
+    </div>
+
+    <!-- ⑥ 导出与重置 -->
+    <div class="card">
+      <div class="sec-hd">⑥ 导出参数与重置</div>
       <textarea id="cssOut" readonly spellcheck="false"></textarea>
       <div class="row-btns">
         <button class="btn primary" id="btnCopyCss">复制当前目标两套 CSS</button>
@@ -255,10 +270,30 @@
   const LS_KEY = '__bzMenuLabParamsV1';
   const TP_KEY = '__bzMenuLabTargetsV1';
   const WG_KEY = '__bzWinGlassLabV1';
+  const LY_KEY = '__bzMenuLabLayersV1';
   const DEFAULTS = {
-    dark:  { r:34,  g:34,  b:35,  a:0.61, bl:9,  st:130, bd:0.00, rd:10, sh:1.0 },
-    light: { r:250, g:250, b:251, a:0.66, bl:6,  st:130, bd:0.00, rd:10, sh:1.0 }
+    dark:  { r:34,  g:34,  b:35,  a:0.93, bl:23.5, st:130, bd:0.00, rd:4, sh:1.0 },
+    light: { r:250, g:250, b:250, a:0.35, bl:6,    st:130, bd:0.00, rd:4, sh:1.0 }
   };
+  /* 窗口圆角只有系统 DWM 三档：0=直角 / 4=小圆角 / 8=标准圆角（与项目页面外框吸附一致） */
+  function snapRd(v){ v = +v || 0; return v < 2 ? 0 : (v < 6 ? 4 : 8); }
+  /* 固化设计：各窗口默认外观在全局之上只改了不透明度（与 index/progress/menupop 的 CSS 默认一致），
+     选某窗口且它还没单独设置过时，滑块按它自己的默认值起调 */
+  const BAKED_TP = {
+    main:      { dark: { a: 0.73 }, light: { a: 0.28 } },
+    dlg:       { dark: { a: 0.40 }, light: { a: 0.00 } },
+    'dlg-sub': { dark: { a: 0.31 }, light: { a: 0.11 } },
+    progress:  { dark: { a: 0.10 }, light: { a: 0.24 } }
+  };
+  function bakedFor(t){
+    const o = BAKED_TP[t] || {};
+    return { dark: mergeSet(DEFAULTS.dark, o.dark), light: mergeSet(DEFAULTS.light, o.light) };
+  }
+  /* 某窗口还没单独设置过时，滑块起调值 = 它此刻实际生效的默认（有全局参数记录时跟随全局 P，否则用固化设计值） */
+  function basePairFor(t){
+    try { if (localStorage.getItem(LS_KEY)) return clone(P); } catch (e) {}
+    return bakedFor(t);
+  }
   function clone(o){ return JSON.parse(JSON.stringify(o)); }
   function mergeSet(base, patch){
     const out = clone(base);
@@ -266,19 +301,41 @@
     return out;
   }
   function defWg(){ return { enabled:false, r:24, g:24, b:26, a:0.40 }; }
+  /* 内部层系数：ic 内块白底 / is 次级块 / ib 按钮与输入 / it 文字对比（0=原样，0..1 增强） */
+  const LDEF = { dark: { ic:1, is:1, ib:1, it:0 }, light: { ic:1, is:1, ib:1, it:0 } };
+  function defLY(){ return { all: { dark: clone(LDEF.dark), light: clone(LDEF.light) }, t: {} }; }
 
   let P = { dark: clone(DEFAULTS.dark), light: clone(DEFAULTS.light) };
   let TP = {};
   let WG = defWg();
+  let LY = defLY();
   try {
     const j = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
     if (j && j.dark) P.dark = mergeSet(DEFAULTS.dark, j.dark);
     if (j && j.light) P.light = mergeSet(DEFAULTS.light, j.light);
     TP = JSON.parse(localStorage.getItem(TP_KEY) || '{}') || {};
     WG = Object.assign(defWg(), JSON.parse(localStorage.getItem(WG_KEY) || 'null') || {});
+    const jl = JSON.parse(localStorage.getItem(LY_KEY) || 'null');
+    if (jl && jl.all){
+      LY.all.dark = mergeSet(LDEF.dark, jl.all.dark);
+      LY.all.light = mergeSet(LDEF.light, jl.all.light);
+    }
+    if (jl && jl.t && typeof jl.t === 'object') LY.t = jl.t;
   } catch (e) {}
 
-  let curTab = 'dark';
+  function appThemeNow(){
+    try {
+      const raw = localStorage.getItem('bunnyzip.settings.v1');
+      const j = raw ? JSON.parse(raw) : null;
+      let v = j && j.theme;
+      if (!v || v === 'system'){
+        v = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+      }
+      return v === 'light' ? 'light' : 'dark';
+    } catch (e) { return 'dark'; }
+  }
+  /* 默认调参目标跟随软件当前的深浅主题 */
+  let curTab = appThemeNow();
   let editTarget = 'all';
   let seqCounter = 0;
   let alwaysOnTop = true;
@@ -307,25 +364,63 @@
     const c = pair[t];
     const sels = ['.menu-pop', '.more-menu', '.ctx', '.pv-select-pop'];
     const fullSel = sels.map(s => 'html[data-theme="' + t + '"] ' + s + s).join(', ');
-    return fullSel + '{\n  background: ' + bgStr(c) + ' !important;\n  -webkit-backdrop-filter: blur(' + c.bl + 'px) saturate(' + c.st + '%) !important;\n  backdrop-filter: blur(' + c.bl + 'px) saturate(' + c.st + '%) !important;\n  border: 1px solid ' + (t === 'dark' ? 'rgba(255,255,255,' : 'rgba(15,23,42,') + (+c.bd).toFixed(2) + ') !important;\n  border-radius: ' + c.rd + 'px !important;\n  box-shadow: ' + shadowFor(t, c) + ' !important;\n}';
+    return fullSel + '{\n  background: ' + bgStr(c) + ' !important;\n  -webkit-backdrop-filter: blur(' + c.bl + 'px) saturate(' + c.st + '%) !important;\n  backdrop-filter: blur(' + c.bl + 'px) saturate(' + c.st + '%) !important;\n  border: 1px solid ' + (t === 'dark' ? 'rgba(255,255,255,' : 'rgba(15,23,42,') + (+c.bd).toFixed(2) + ') !important;\n  border-radius: ' + snapRd(c.rd) + 'px !important;\n  box-shadow: ' + shadowFor(t, c) + ' !important;\n}';
   }
 
   function editPair(){
     if (editTarget === 'all') return P;
-    if (!TP[editTarget]) TP[editTarget] = clone(P);
+    if (!TP[editTarget]) TP[editTarget] = basePairFor(editTarget);
     return TP[editTarget];
   }
 
   function persistAndBroadcast(){
     if (editTarget === 'all'){
-      try { localStorage.setItem(LS_KEY, JSON.stringify(P)); } catch (e) {}
+      /* 全部窗口统一联动：全局参数生效时清掉各窗口的单独设置，确保所有窗口都跟着变 */
+      const hadOverrides = Object.keys(TP).length;
+      TP = {};
+      try {
+        localStorage.setItem(LS_KEY, JSON.stringify(P));
+        localStorage.removeItem(TP_KEY);
+      } catch (e) {}
+      if (hadOverrides) send({ kind: 'params', scope: 'clearTargets' });
       send({ kind: 'params', scope: 'all', dark: P.dark, light: P.light });
+      if (hadOverrides) notify('已清除 ' + hadOverrides + ' 个窗口的单独设置，全部窗口统一跟随当前参数');
     } else {
       try { localStorage.setItem(TP_KEY, JSON.stringify(TP)); } catch (e) {}
       send({ kind: 'params', scope: 'label', target: editTarget, pair: TP[editTarget] });
     }
     updateSwatchAndCss();
     renderTargetHint();
+  }
+
+  function editLayers(){
+    if (editTarget === 'all') return LY.all;
+    if (!LY.t[editTarget]){
+      LY.t[editTarget] = { dark: clone(LY.all.dark), light: clone(LY.all.light) };
+    }
+    return LY.t[editTarget];
+  }
+  function persistLayers(){
+    if (editTarget === 'all'){
+      const had = Object.keys(LY.t || {}).length;
+      LY.t = {};
+      try { localStorage.setItem(LY_KEY, JSON.stringify(LY)); } catch (e) {}
+      if (had) send({ kind: 'layers', scope: 'clearTargets' });
+      send({ kind: 'layers', scope: 'all', pair: LY.all });
+      if (had) notify('已清除 ' + had + ' 个窗口的内部层单独设置，全部窗口统一跟随');
+    } else {
+      try { localStorage.setItem(LY_KEY, JSON.stringify(LY)); } catch (e) {}
+      send({ kind: 'layers', scope: 'label', target: editTarget, pair: LY.t[editTarget] });
+    }
+    renderTargetHint();
+  }
+  function loadLayerSliders(){
+    const c = editLayers()[curTab];
+    document.querySelectorAll('#layerSliders .fld').forEach(row => {
+      const f = row.dataset.lf;
+      row.querySelector('input[type="range"]').value = c[f];
+      row.querySelector('input[type="number"]').value = c[f];
+    });
   }
 
   function applyWg(){
@@ -338,12 +433,14 @@
     const c = editPair()[curTab];
     document.querySelectorAll('#sliders .fld').forEach(row => {
       const f = row.dataset.f;
-      row.querySelector('input[type="range"]').value = c[f];
-      row.querySelector('input[type="number"]').value = c[f];
+      const val = f === 'rd' ? snapRd(c[f]) : c[f];
+      row.querySelector('input[type="range"]').value = val;
+      row.querySelector('input[type="number"]').value = val;
     });
     $('#tabDark').classList.toggle('on', curTab === 'dark');
     $('#tabLight').classList.toggle('on', curTab === 'light');
     updateSwatchAndCss();
+    loadLayerSliders();
   }
 
   function updateSwatchAndCss(){
@@ -356,27 +453,41 @@
                          '\n\n/* 浅色主题 */\n--float-glass: ' + bgStr(pair.light) + ';\n' + ruleFor('light', pair);
   }
 
+  function targetExtra(t){
+    var wg = '<br>整窗系统亚克力层（透出桌面的模糊底）的透明在第④区「窗口本身的亚克力底色」调；内部白底块 / 按钮 / 文字对比在第⑤区「内部层」调。';
+    if (t === 'progress') return '<br>进度小窗这里调的是卡片本身磨砂（未单独设置时跟随“全部窗口”统一联动）。' + wg;
+    if (t === 'menupop' || t === 'menupop2') return '<br>菜单小窗调的是系统亚克力之上的边框 / 圆角 / 底色叠加（未单独设置时跟随“全部窗口”统一联动）。' + wg;
+    return '<br>这里调的是该窗口页面卡片层的底色 / 不透明度 / 模糊强度与窗口圆角（圆角由系统三档 0/4/8 统一到窗口外轮廓，所有窗口都生效）。' + wg;
+  }
   function renderTargetHint(){
-    const hasInd = editTarget !== 'all' && !!TP[editTarget];
+    const hasInd = editTarget !== 'all' && (!!TP[editTarget] || !!(LY.t && LY.t[editTarget]));
     $('#targetBtns').style.display = editTarget === 'all' ? 'none' : 'flex';
     const tname = editTarget === 'all' ? '' : (winTitles[editTarget] || editTarget) + ' (' + editTarget + ')';
     if (editTarget === 'all'){
-      $('#targetHint').innerHTML = '当前为<b>统一联动</b>：调参同时改所有窗口的全局参数。<br>想单独调某一个窗口，在上面下拉框里选它的名字即可。';
+      const ov = Object.keys(TP).length;
+      const ovTxt = ov
+        ? '<br>当前有 <strong>' + ov + '</strong> 个窗口单独设置过参数；在这里拖动任意滑块会自动清除它们，让全部窗口统一跟随这套参数。'
+        : '';
+      $('#targetHint').innerHTML = '当前为<b>统一联动</b>：第③区拖动会同时改所有窗口（主窗 / 弹窗 / 进度小窗 / 菜单小窗）的外壳层磨砂，第⑤区会同时改所有窗口的内部白底块 / 按钮 / 文字。<br>整窗系统亚克力层在第④区调；想单独调某一个窗口，在上面下拉框里选它的名字即可。' + ovTxt;
     } else if (hasInd){
-      $('#targetHint').innerHTML = '正在为 <strong>' + tname + '</strong> 单独调参（已覆盖全局参数，其它窗口不受影响）。';
+      $('#targetHint').innerHTML = '正在为 <strong>' + tname + '</strong> 单独调参（已覆盖全局参数，其它窗口不受影响）。' + targetExtra(editTarget);
     } else {
-      $('#targetHint').innerHTML = '当前选中 <strong>' + tname + '</strong>：只要拖动下面任意滑块，就会为它建立独立参数，其它窗口保持原样。';
+      $('#targetHint').innerHTML = '当前选中 <strong>' + tname + '</strong>：只要拖动下面任意滑块，就会为它建立独立参数，其它窗口保持原样。' + targetExtra(editTarget);
     }
   }
 
   function renderLiveBox(){
-    const labels = Object.keys(liveMap).sort((a, b) => (a === 'main' ? -1 : b === 'main' ? 1 : a.localeCompare(b)));
+    const now = Date.now();
+    const labels = Object.keys(liveMap)
+      .filter(lb => liveMap[lb] && (now - (liveMap[lb].t || 0)) < 3500)
+      .sort((a, b) => (a === 'main' ? -1 : b === 'main' ? 1 : a.localeCompare(b)));
     if (!labels.length){ $('#liveBox').textContent = '正在读取各窗口状态…'; return; }
     $('#liveBox').innerHTML = labels.map(lb => {
       const v = liveMap[lb];
       const shortBf = (v.bf || '').replace(/saturate\(.*\)/, '').trim();
       const div = document.createElement('div');
-      div.className = 'live-line' + ((editTarget === 'all' || editTarget === lb) ? ' hl' : '');
+      const hit = editTarget === 'all' || editTarget === lb || (editTarget === 'progress' && lb.indexOf('progress-') === 0);
+      div.className = 'live-line' + (hit ? ' hl' : '');
       div.textContent = '● ' + lb + ' [' + (v.theme === 'light' ? '浅' : '深') + '] ' + shortBf + ' | ' + v.bg;
       return div.outerHTML;
     }).join('');
@@ -385,23 +496,34 @@
   /* ---------- 窗口列表 ---------- */
   function friendlyTitle(lb, fallback){
     if (lb === 'main') return '主窗口';
-    if (lb === 'dlg') return '弹窗窗口（设置/提示）';
-    if (lb === 'dlg-sub') return '二级弹窗（文件关联）';
+    if (lb === 'dlg') return '弹窗窗口（设置 / 提示等）';
+    if (lb === 'dlg-sub') return '二级弹窗（文件关联等）';
+    if (lb === 'progress' || (lb && lb.indexOf('progress-') === 0)) return '进度小窗';
+    if (lb === 'menupop') return '菜单小窗 1（主菜单 / 右键菜单）';
+    if (lb === 'menupop2') return '菜单小窗 2（子菜单）';
     return fallback || ('窗口 ' + lb);
+  }
+  function winStateSuffix(it){
+    if (!it.exists) return ' · 未打开';
+    if (it.label === 'menupop' || it.label === 'menupop2') return it.visible ? '' : ' · 待弹出';
+    if (it.label === 'main') return '';
+    if (!it.visible) return ' · 未显示';
+    return '';
   }
   function refreshWinList(){
     invoke('menu_lab_windows').then(list => {
-      const sig = (list || []).map(x => x.label).join('|');
+      list = list || [];
+      const sig = list.map(x => x.label + ':' + (x.exists ? 1 : 0) + ':' + (x.visible ? 1 : 0)).join('|');
       const sel = $('#targetSel');
       const prev = sel.value;
-      (list || []).forEach(it => { winTitles[it.label] = friendlyTitle(it.label, it.title); });
+      list.forEach(it => { winTitles[it.label] = it.title || friendlyTitle(it.label); });
       if (sel.dataset.sig !== sig){
         sel.dataset.sig = sig;
         sel.innerHTML = '<option value="all">全部窗口（统一联动）</option>';
-        (list || []).forEach(it => {
+        list.forEach(it => {
           const o = document.createElement('option');
           o.value = it.label;
-          o.textContent = winTitles[it.label] + '  (' + it.label + ')';
+          o.textContent = (it.title || friendlyTitle(it.label)) + '  (' + it.label + ')' + winStateSuffix(it);
           sel.appendChild(o);
         });
       }
@@ -427,33 +549,101 @@
     setTimeout(() => { if (el.textContent === s) el.textContent = ''; }, 4000);
   }
 
+  /* 选中某个窗口时默认把它弹出来，方便边看边调：
+     dlg → 设置弹窗；dlg-sub → 文件关联二级弹窗；progress → 进度小窗（已有则聚焦，没有就建一个示例压缩任务）；
+     menupop → 主菜单（编辑菜单）；menupop2 → 子菜单（视图 → 列设置）。返回是否已处理。 */
+  function popupTarget(t){
+    if (!t || t === 'all' || t === 'main') return false;
+    if (t === 'dlg'){
+      invoke('dialog_open', { kind: 'settings', width: 900, height: 640, payload: null, label: 'dlg' })
+        .then(() => notify('已弹出设置窗（dlg）'))
+        .catch(e => notify('打开设置窗失败：' + e));
+      return true;
+    }
+    if (t === 'dlg-sub'){
+      invoke('dialog_open', { kind: 'assoc', width: 680, height: 560, payload: { title: '文件关联' }, label: 'dlg-sub' })
+        .then(() => notify('已弹出文件关联二级弹窗（dlg-sub）'))
+        .catch(e => notify('打开二级弹窗失败：' + e));
+      return true;
+    }
+    if (t === 'progress'){
+      invoke('menu_lab_demo_progress')
+        .then(lb => notify('已弹出进度小窗 ' + (lb || 'progress') + '（示例压缩任务）'))
+        .catch(e => notify('打开进度小窗失败：' + e));
+      return true;
+    }
+    if (t === 'menupop'){
+      invoke('menu_lab_focus_window', { label: 'main' }).catch(() => {});
+      setTimeout(() => send({ kind: 'action', action: 'openMenu', menuKind: 'edit', target: 'main' }), 40);
+      notify('已弹出主菜单预览（编辑菜单）');
+      return true;
+    }
+    if (t === 'menupop2'){
+      invoke('menu_lab_focus_window', { label: 'main' }).catch(() => {});
+      setTimeout(() => send({ kind: 'action', action: 'openMenu', menuKind: 'viewSub', target: 'main' }), 40);
+      notify('已弹出子菜单预览（视图 → 列设置）');
+      return true;
+    }
+    return false;
+  }
+
   /* ---------- 事件绑定 ---------- */
   $('#targetSel').addEventListener('change', () => {
     editTarget = $('#targetSel').value || 'all';
     renderTargetHint();
     loadSliders();
+    send({ kind: 'action', action: 'closeMenus' });
+    if (editTarget === 'all') return;
+    if (editTarget === 'main'){
+      invoke('menu_lab_focus_window', { label: 'main' }).catch(() => {});
+    } else {
+      popupTarget(editTarget);
+    }
   });
   $('#btnRefreshWins').addEventListener('click', refreshWinList);
   $('#btnFocusWin').addEventListener('click', () => {
     const t = editTarget === 'all' ? 'main' : editTarget;
-    invoke('menu_lab_focus_window', { label: t }).catch(() => {});
-    notify('已把窗口 ' + t + ' 提到前面');
+    const fail = () => {
+      if (popupTarget(t)) return;
+      notify('窗口 ' + t + ' 当前没有显示，无法提到前面');
+    };
+    invoke('menu_lab_focus_window', { label: t }).then(ok => {
+      if (ok) notify('已把窗口 ' + t + ' 提到前面'); else fail();
+    }).catch(fail);
   });
   $('#btnApplyToAll').addEventListener('click', () => {
     const pair = editPair();
     P.dark = clone(pair.dark); P.light = clone(pair.light);
-    persistAndBroadcast();
-    notify('已把当前这套参数同步为全局统一参数');
+    const lpair = editLayers();
+    LY.all = { dark: clone(lpair.dark), light: clone(lpair.light) };
+    /* 应用到全部窗口：清掉各窗口的单独设置，所有窗口统一跟随这套全局参数 */
+    TP = {};
+    LY.t = {};
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify(P));
+      localStorage.removeItem(TP_KEY);
+      localStorage.setItem(LY_KEY, JSON.stringify(LY));
+    } catch (e) {}
+    send({ kind: 'params', scope: 'clearTargets' });
+    send({ kind: 'params', scope: 'all', dark: P.dark, light: P.light });
+    send({ kind: 'layers', scope: 'clearTargets' });
+    send({ kind: 'layers', scope: 'all', pair: LY.all });
+    updateSwatchAndCss();
+    loadSliders();
+    renderTargetHint();
+    notify('已把当前这套参数（含内部层）同步为全局统一参数（各窗口单独设置已清除）');
   });
   $('#btnClearTarget').addEventListener('click', () => {
     if (editTarget === 'all') return;
     const t = editTarget;
     delete TP[t];
-    try { localStorage.setItem(TP_KEY, JSON.stringify(TP)); } catch (e) {}
+    if (LY.t) delete LY.t[t];
+    try { localStorage.setItem(TP_KEY, JSON.stringify(TP)); localStorage.setItem(LY_KEY, JSON.stringify(LY)); } catch (e) {}
     send({ kind: 'params', scope: 'label', target: t, remove: true });
+    send({ kind: 'layers', scope: 'label', target: t, remove: true });
     loadSliders();
     renderTargetHint();
-    notify('已取消该窗口的单独设置，恢复跟随全局参数');
+    notify('已取消该窗口的单独设置（含内部层），恢复跟随全局参数');
   });
 
   document.querySelectorAll('[data-pop]').forEach(btn => {
@@ -486,6 +676,7 @@
     const onInp = (v) => {
       v = parseFloat(v);
       if (isNaN(v)) return;
+      if (f === 'rd') v = snapRd(v);
       editPair()[curTab][f] = v;
       if (parseFloat(r.value) !== v) r.value = v;
       if (parseFloat(n.value) !== v) n.value = v;
@@ -493,6 +684,28 @@
     };
     r.addEventListener('input', () => onInp(r.value));
     n.addEventListener('input', () => onInp(n.value));
+  });
+
+  document.querySelectorAll('#layerSliders .fld').forEach(row => {
+    const f = row.dataset.lf;
+    const r = row.querySelector('input[type="range"]');
+    const n = row.querySelector('input[type="number"]');
+    const onInp = (v) => {
+      v = parseFloat(v);
+      if (isNaN(v)) return;
+      editLayers()[curTab][f] = v;
+      if (parseFloat(r.value) !== v) r.value = v;
+      if (parseFloat(n.value) !== v) n.value = v;
+      persistLayers();
+    };
+    r.addEventListener('input', () => onInp(r.value));
+    n.addEventListener('input', () => onInp(n.value));
+  });
+  $('#btnResetLayerTab').addEventListener('click', () => {
+    editLayers()[curTab] = clone(LDEF[curTab]);
+    persistLayers();
+    loadLayerSliders();
+    notify('本页签内部层已恢复默认（1.0 / 文字对比 0）');
   });
 
   $('#btnStrong').addEventListener('click', () => {
@@ -506,7 +719,7 @@
     notify('已设 alpha=0.15 / blur=30，直接看菜单下方文字是否糊掉');
   });
   $('#btnResetTab').addEventListener('click', () => {
-    editPair()[curTab] = clone(DEFAULTS[curTab]);
+    editPair()[curTab] = clone((editTarget === 'all' ? DEFAULTS : bakedFor(editTarget))[curTab]);
     persistAndBroadcast();
     loadSliders();
   });
@@ -542,8 +755,8 @@
   });
   $('#btnResetAll').addEventListener('click', () => {
     P = { dark: clone(DEFAULTS.dark), light: clone(DEFAULTS.light) };
-    TP = {}; WG = defWg();
-    try { localStorage.removeItem(LS_KEY); localStorage.removeItem(TP_KEY); localStorage.removeItem(WG_KEY); } catch (e) {}
+    TP = {}; WG = defWg(); LY = defLY();
+    try { localStorage.removeItem(LS_KEY); localStorage.removeItem(TP_KEY); localStorage.removeItem(WG_KEY); localStorage.removeItem(LY_KEY); } catch (e) {}
     $('#wgOn').checked = false;
     invoke('window_glass_lab', { r: 0, g: 0, b: 0, a: 0, enabled: false }).catch(() => {});
     send({ kind: 'reset', active: true });
@@ -560,7 +773,9 @@
   $('#btnClose').addEventListener('click', () => {
     send({ kind: 'state', active: false });
     send({ kind: 'action', action: 'closeMenus' });
-    curWin.close();
+    try {
+      Promise.resolve(curWin.destroy()).catch(() => { try { Promise.resolve(curWin.close()).catch(() => {}); } catch (e) {} });
+    } catch (e) { try { curWin.close(); } catch (e2) {} }
   });
   try {
     curWin.onCloseRequested(() => {
@@ -581,6 +796,17 @@
     });
     if (lp && typeof lp.catch === 'function') lp.catch(err => notify('listen err: ' + err));
   } catch (e) { notify('listen sync err: ' + e); }
+
+  /* 软件内切换深/浅主题时，调参台默认目标页签跟着切到对应主题（不反向改软件主题） */
+  try {
+    const lpTheme = tw.event.listen('app-theme', (e) => {
+      const t = (e && e.payload === 'light') ? 'light' : 'dark';
+      if (t === curTab) return;
+      curTab = t;
+      loadSliders();
+    });
+    if (lpTheme && typeof lpTheme.catch === 'function') lpTheme.catch(() => {});
+  } catch (e) {}
 
   /* 启动 */
   loadSliders();
