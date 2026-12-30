@@ -270,6 +270,18 @@
       background:rgba(255,255,255,.08); color:#fff; display:grid; place-items:center; font-size:20px; line-height:1;
     }
 
+    /* interactive demo */
+    #demo{padding-top:24px}
+    .demo-frame{
+      position:relative; width:100%; max-width:1280px; margin:0 auto; aspect-ratio:1440 / 1060;
+      border-radius:24px; overflow:hidden; border:1px solid var(--line-strong); background:#0a0d13;
+      box-shadow:0 34px 90px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.03), 0 0 0 10px rgba(76,141,255,.04);
+    }
+    .demo-frame iframe{display:block; width:100%; height:100%; border:0; background:#0a0d13}
+    .demo-foot{display:flex; align-items:center; justify-content:center; gap:8px; margin-top:18px; color:var(--muted); font-size:13.5px; flex-wrap:wrap; text-align:center}
+    .demo-foot a{color:#8fb7ff; transition:opacity .18s}
+    .demo-foot a:hover{opacity:.8; text-decoration:underline}
+
     /* reveal */
     .js .reveal{opacity:0; transform:translateY(16px); transition:opacity .7s cubic-bezier(.2,.7,.2,1), transform .7s cubic-bezier(.2,.7,.2,1)}
     .js .reveal.in{opacity:1; transform:none}
@@ -293,6 +305,8 @@
       .shots-grid{gap:14px}
       .shot.span7,.shot.span6,.shot.span5{grid-column:span 12}
       .shot-progress .shot-media img{max-width:340px}
+      .demo-frame{border-radius:16px}
+      #demo{padding-top:12px}
       .download-card{padding:48px 20px 44px; border-radius:22px}
     }
     @media (max-width: 560px){
@@ -315,6 +329,7 @@
       <nav class="nav-links" aria-label="主导航">
         <a href="#features"><span class="zh">特点</span><span class="en">Features</span></a>
         <a href="#showcase"><span class="zh">截图</span><span class="en">Screenshots</span></a>
+        <a href="#demo"><span class="zh">体验</span><span class="en">Live demo</span></a>
         <a href="#download"><span class="zh">下载</span><span class="en">Download</span></a>
         <a href="https://github.com/Nimoo27/BunnyZip" target="_blank" rel="noopener">GitHub</a>
       </nav>
@@ -495,6 +510,29 @@
       </div>
     </section>
 
+    <!-- interactive demo -->
+    <section id="demo">
+      <div class="wrap">
+        <div class="sec-head center reveal">
+          <div class="kicker"><span class="zh">交互体验</span><span class="en">Live demo</span></div>
+          <h2><span class="zh">点一点，直接用。</span><span class="en">Try it yourself.</span></h2>
+          <p class="sec-sub">
+            <span class="zh">直接运行软件真实的界面代码，只把文件读写换成模拟数据。可切换主程序界面、压缩、压缩完成、解压、解压完成五种状态，主界面里的智能解压、新建压缩包也会联动到小窗跑进度。深浅主题和图标悬停动画都在，纯演示不会动你的文件。</span>
+            <span class="en">Runs the actual application pages with simulated file data. Switch between the main window, compression, compression done, extraction and extraction done — the smart-extract and new-archive buttons in the main window drive the small windows too. Both themes and icon hover animations work, and your files stay untouched.</span>
+          </p>
+        </div>
+        <div class="demo-frame reveal">
+          <iframe id="demoFrame" src="demo.html" title="BunnyZip 交互演示" loading="lazy" allowfullscreen></iframe>
+        </div>
+        <div class="demo-foot reveal">
+          <span class="zh">界面里每个按钮都能点，喜欢的话</span><span class="en">Every button works — like it?</span>
+          <a href="#download"><span class="zh">下载正式版体验全部功能 ↓</span><span class="en">Download the real app ↓</span></a>
+          <span>·</span>
+          <a href="demo.html" target="_blank" rel="noopener"><span class="zh">新窗口单独打开演示 ↗</span><span class="en">Open the demo in a new tab ↗</span></a>
+        </div>
+      </div>
+    </section>
+
     <!-- download -->
     <section class="download" id="download">
       <div class="wrap">
@@ -533,6 +571,7 @@
       <div class="footer-links">
         <a href="#features"><span class="zh">特点</span><span class="en">Features</span></a>
         <a href="#showcase"><span class="zh">截图</span><span class="en">Screenshots</span></a>
+        <a href="#demo"><span class="zh">体验</span><span class="en">Live demo</span></a>
         <a href="#download"><span class="zh">下载</span><span class="en">Download</span></a>
         <a href="https://github.com/Nimoo27/BunnyZip" target="_blank" rel="noopener">GitHub</a>
         <a href="https://github.com/Nimoo27/BunnyZip/blob/main/License.md" target="_blank" rel="noopener"><span class="zh">开源许可</span><span class="en">License</span></a>
@@ -563,7 +602,11 @@
         langLabel.textContent = lang === 'en' ? '中文' : 'EN';
         document.title = TITLE[lang];
         try { localStorage.setItem('bunnyzip.site.lang', lang); } catch(e) {}
+        var fr = document.getElementById('demoFrame');
+        if (fr && fr.contentWindow) { try { fr.contentWindow.postMessage({ type: 'bz-demo', lang: lang }, '*'); } catch(e) {} }
       }
+      var demoFrame = document.getElementById('demoFrame');
+      if (demoFrame) demoFrame.addEventListener('load', function(){ try { demoFrame.contentWindow.postMessage({ type: 'bz-demo', lang: root.dataset.lang || 'zh' }, '*'); } catch(e) {} });
       var saved = 'zh';
       try { saved = localStorage.getItem('bunnyzip.site.lang') || 'zh'; } catch(e) {}
       applyLang(saved);
