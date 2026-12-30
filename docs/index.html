@@ -195,6 +195,7 @@
     .shot.span7{grid-column:span 7}
     .shot.span6{grid-column:span 6}
     .shot.span5{grid-column:span 5}
+    .shot.span12{grid-column:span 12}
     .shot-media{
       position:relative; padding:18px 18px 0; overflow:hidden; cursor:zoom-in;
       background:radial-gradient(120% 90% at 50% 0%, rgba(76,141,255,.13), transparent 60%), #0a0d13;
@@ -211,6 +212,9 @@
     .shot-progress .shot-media img{width:100%; max-width:380px; filter:drop-shadow(0 18px 40px rgba(0,0,0,.55))}
     .shot-compact .shot-media{display:flex; align-items:center; justify-content:center; padding:30px 26px 18px}
     .shot-compact .shot-media img{width:100%; max-width:420px; filter:drop-shadow(0 18px 40px rgba(0,0,0,.55))}
+    .shot-wide .shot-media{display:flex; align-items:center; justify-content:center; padding:30px 26px 18px}
+    .shot-wide .shot-media img{width:100%; max-width:560px; filter:drop-shadow(0 18px 40px rgba(0,0,0,.55))}
+    .shot-wide .shot-cap{text-align:center; max-width:680px; margin:0 auto}
     .shot-cap{padding:20px 24px 26px; flex:1}
     .shot-tag{
       display:inline-flex; align-items:center; gap:7px; font-size:11.5px; font-weight:700; letter-spacing:.14em;
@@ -333,8 +337,8 @@
       <div class="wrap">
         <div class="eyebrow">
           <span class="dot"></span>
-          <span class="zh">BunnyZip 0.3.15-beta · 开源 · 为 Windows 10 / 11 打造</span>
-          <span class="en">BunnyZip 0.3.15-beta · Open source · Built for Windows 10 / 11</span>
+          <span class="zh">BunnyZip 0.3.16-beta · 开源 · 为 Windows 10 / 11 打造</span>
+          <span class="en">BunnyZip 0.3.16-beta · Open source · Built for Windows 10 / 11</span>
         </div>
         <h1>
           <span class="zh">新一代 Windows<br><span class="grad">压缩软件</span></span>
@@ -449,7 +453,7 @@
           </article>
           <article class="shot span5 shot-progress reveal">
             <div class="shot-media" data-zoom="assets/screen-progress.png" data-alt="BunnyZip 压缩大文件时的进度小窗">
-              <img src="assets/screen-progress.png" width="980" height="994" loading="lazy" alt="BunnyZip 压缩大文件时的进度小窗">
+              <img src="assets/screen-progress.png" width="1080" height="740" loading="lazy" alt="BunnyZip 压缩大文件时的进度小窗">
             </div>
             <div class="shot-cap">
               <div class="shot-tag"><span class="zh">进度</span><span class="en">Progress</span></div>
@@ -477,19 +481,9 @@
               <p><span class="zh">文件列表、压缩率与详细信息分区清晰，浏览长列表不杂乱。</span><span class="en">File list, compression ratio, and details in clear sections — easy on long lists.</span></p>
             </div>
           </article>
-          <article class="shot span6 shot-compact reveal">
-            <div class="shot-media" data-zoom="assets/screen-error.png" data-alt="BunnyZip 磁盘空间不足错误弹窗">
-              <img src="assets/screen-error.png" width="1040" height="434" loading="lazy" alt="BunnyZip 磁盘空间不足错误弹窗">
-            </div>
-            <div class="shot-cap">
-              <div class="shot-tag"><span class="zh">提示</span><span class="en">Dialogs</span></div>
-              <h3><span class="zh">问题说清楚，不让你猜</span><span class="en">Problems explained, not guessed</span></h3>
-              <p><span class="zh">空间不足、缺少分卷、打不开压缩包，都会单独弹窗说明原因和下一步该怎么做。</span><span class="en">Not enough space, a missing volume, or an unreadable archive gets its own dialog — with the reason and what to do next.</span></p>
-            </div>
-          </article>
-          <article class="shot span6 shot-compact reveal">
+          <article class="shot span12 shot-wide reveal">
             <div class="shot-media" data-zoom="assets/screen-result.png" data-alt="BunnyZip 解压结果页：6 个文件正被占用">
-              <img src="assets/screen-result.png" width="1110" height="680" loading="lazy" alt="BunnyZip 解压结果页：6 个文件正被占用">
+              <img src="assets/screen-result.png" width="1210" height="770" loading="lazy" alt="BunnyZip 解压结果页：6 个文件正被占用">
             </div>
             <div class="shot-cap">
               <div class="shot-tag"><span class="zh">结果</span><span class="en">Results</span></div>
@@ -508,8 +502,8 @@
           <img class="dl-icon" src="assets/icon.png" alt="BunnyZip 图标">
           <h2><span class="zh">免费下载 BunnyZip</span><span class="en">Download BunnyZip — free</span></h2>
           <p>
-            <span class="zh">适用于 Windows 10 / 11 · 版本 0.3.15-beta · 安装包约 30 MB。<br>开源（MIT），完全免费，无广告，无捆绑。</span>
-            <span class="en">For Windows 10 / 11 · Version 0.3.15-beta · ~30 MB installer, open source (MIT).<br>Completely free — no ads, no bundleware.</span>
+            <span class="zh">适用于 Windows 10 / 11 · 版本 0.3.16-beta · 安装包约 30 MB。<br>开源（MIT），完全免费，无广告，无捆绑。</span>
+            <span class="en">For Windows 10 / 11 · Version 0.3.16-beta · ~30 MB installer, open source (MIT).<br>Completely free — no ads, no bundleware.</span>
           </p>
           <div class="dl-actions">
             <a class="btn btn-primary" href="https://github.com/Nimoo27/BunnyZip/releases/latest" target="_blank" rel="noopener">
