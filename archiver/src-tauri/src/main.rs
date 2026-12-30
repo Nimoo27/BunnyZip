@@ -10,6 +10,7 @@ mod pwmgr;
 mod scan;
 mod sevenz;
 mod sysicons;
+mod uierr;
 mod update;
 
 use serde::Serialize;
@@ -402,6 +403,65 @@ fn open_archive(
     *state.archive.lock().unwrap() = Some(archive);
     history::add_recent(&path);
     Ok(info)
+}
+
+/// 打开失败诊断：缺分卷（A4）还是包本身打不开（A3）
+#[tauri::command]
+fn diagnose_open_failure(path: String) -> serde_json::Value {
+    uierr::diagnose_open_error(Path::new(&path))
+}
+
+/// 解压前预检：目标位置可用性 / 写入权限 / FAT32 单文件 4GB 上限 / 峰值空间（含将被覆盖的旧文件）
+/// 返回 `{ok:true}` 或 `{ok:false, kind:"nodest"|"noperm"|"fat32"|"space", ...}`
+#[tauri::command]
+fn preflight_extract(
+    state: State<AppState>,
+    dest: String,
+    paths: Option<Vec<String>>,
+    strip_root: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let guard = state.archive.lock().unwrap();
+    let archive = guard.as_ref().ok_or_else(|| "没有打开的压缩包".to_string())?;
+    let picked: Option<Vec<String>> = paths.map(|list| {
+        list.into_iter()
+            .map(|p| p.trim_matches('/').to_string())
+            .filter(|p| !p.is_empty())
+            .collect()
+    });
+    let strip_prefix = strip_root
+        .as_deref()
+        .map(sevenz::sanitize_path)
+        .filter(|p| !p.as_os_str().is_empty());
+    let mut files: Vec<(String, u64)> = Vec::new();
+    for e in archive.entries.iter().filter(|e| !e.is_dir) {
+        if let Some(list) = &picked {
+            if !list.iter().any(|p| e.path == *p || e.path.starts_with(&format!("{}/", p))) {
+                continue;
+            }
+        }
+        let mut rel = sevenz::sanitize_path(&e.path);
+        if let Some(prefix) = &strip_prefix {
+            if let Ok(stripped) = rel.strip_prefix(prefix) {
+                rel = stripped.to_path_buf();
+            }
+        }
+        if rel.as_os_str().is_empty() {
+            continue;
+        }
+        files.push((rel.to_string_lossy().to_string(), e.size));
+    }
+    drop(guard);
+    Ok(uierr::preflight(&dest, &files))
+}
+
+/// 进度窗 / 错误弹窗里的按钮动作（重试、继续解压、修复并另存、更换位置…）统一转给主窗口处理
+#[tauri::command]
+fn ui_action(app: AppHandle, action: String, payload: Option<serde_json::Value>) {
+    let _ = app.emit_to(
+        "main",
+        "ui-action",
+        serde_json::json!({ "action": action, "payload": payload }),
+    );
 }
 
 #[tauri::command]
@@ -1454,6 +1514,10 @@ fn set_window_theme(app: AppHandle, state: State<AppState>, theme: String) {
     apply_window_glass_to(&app, "menulab", dark);
     apply_window_glass_to(&app, "menupop", dark);
     apply_window_glass_to(&app, "menupop2", dark);
+    if app.get_webview_window("errwin").is_some() {
+        apply_window_glass_to(&app, "errwin", dark);
+        let _ = app.emit_to("errwin", "app-theme", theme.clone());
+    }
     let _ = app.emit_to("dlg", "app-theme", theme.clone());
     let _ = app.emit_to("dlg-sub", "app-theme", theme.clone());
     let _ = app.emit_to("menulab", "app-theme", theme.clone());
@@ -2764,6 +2828,91 @@ fn progress_close(
     let _ = app.emit_to("main", "progress-closed", ());
 }
 
+/* ---------------- 独立错误弹窗（A 组：空间不足 / FAT32 / 无权限 / 位置不可用 / 打不开 / 缺分卷） ---------------- */
+
+static ERRWIN_PAYLOAD: std::sync::OnceLock<Mutex<Option<serde_json::Value>>> = std::sync::OnceLock::new();
+fn errwin_payload() -> &'static Mutex<Option<serde_json::Value>> {
+    ERRWIN_PAYLOAD.get_or_init(|| Mutex::new(None))
+}
+
+/// 显示或更新错误弹窗（label = "errwin"）：窗口 485 宽，由页面按内容自适应高度
+#[tauri::command]
+async fn error_open(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    payload: serde_json::Value,
+) -> Result<(), String> {
+    *errwin_payload().lock().unwrap() = Some(payload.clone());
+    if let Some(win) = app.get_webview_window("errwin") {
+        let _ = app.emit_to("errwin", "errwin-init", payload);
+        let _ = win.set_focus();
+        return Ok(());
+    }
+    let mut wb = WebviewWindowBuilder::new(&app, "errwin", WebviewUrl::App("error.html".into()))
+        .title("BunnyZip")
+        .inner_size(485.0, 300.0)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(false)
+        .visible(false);
+    if let Some(dir) = &state.dev_data_dir {
+        wb = wb.data_directory(PathBuf::from(dir));
+    }
+    let win = wb.build().map_err(|e| format!("创建错误提示窗口失败：{}", e))?;
+    apply_window_icon(&app, "errwin");
+    fix_borderless_window(&win);
+    let dark_now = state.glass_theme.lock().unwrap().as_str() != "light";
+    apply_window_glass_to(&app, "errwin", dark_now);
+    place_dialog_window(&app, "errwin");
+    #[cfg(windows)]
+    show_and_settle_on_ui(&app, &win);
+    #[cfg(not(windows))]
+    {
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+    schedule_borderless_refix(&app, "errwin");
+    let _ = app.emit_to("errwin", "errwin-init", payload);
+    Ok(())
+}
+
+/// 错误弹窗页面启动时查询当前内容（避免事件比页面先到）
+#[tauri::command]
+fn error_state() -> serde_json::Value {
+    errwin_payload().lock().unwrap().clone().unwrap_or(serde_json::Value::Null)
+}
+
+#[tauri::command]
+fn error_close(app: AppHandle) {
+    *errwin_payload().lock().unwrap() = None;
+    if let Some(win) = app.get_webview_window("errwin") {
+        let _ = win.destroy();
+    }
+}
+
+/// 错误弹窗/进度窗自适应尺寸后对齐到主窗口中心（避免页面自己算屏幕坐标）
+#[tauri::command]
+async fn window_center_on_main(app: AppHandle, label: String) {
+    if let Some(win) = app.get_webview_window(&label) {
+        let Ok(size) = win.outer_size() else { return };
+        let anchor = app.get_webview_window("main").and_then(|m| {
+            if m.is_visible().unwrap_or(false) {
+                m.outer_position().ok().zip(m.outer_size().ok())
+            } else {
+                None
+            }
+        });
+        if let Some((p, s)) = anchor {
+            let x = p.x + (s.width as i32 - size.width as i32) / 2;
+            let y = p.y + (s.height as i32 - size.height as i32) / 2;
+            let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+        }
+    }
+}
+
 /// 启动时以隐藏方式进入进度流程，若前置步骤失败则恢复显示主窗口
 #[tauri::command]
 fn show_main_window(app: AppHandle, state: State<AppState>) {
@@ -3167,7 +3316,8 @@ async fn open_entry(
     password: Option<String>,
 ) -> Result<(), String> {
     let ev_task = task_or_temp(&state, task_id.as_deref());
-    let (archive_path, entry_index, entry_path, entry_size, img_indices, pw) = {
+    let supplied_pw = password.filter(|s| !s.is_empty());
+    let (archive_path, entry_index, entry_path, entry_size, entry_encrypted, img_indices, pw) = {
         let guard = state.archive.lock().unwrap();
         let archive = guard.as_ref().ok_or_else(|| "没有打开的压缩包".to_string())?;
         let entry = archive
@@ -3191,12 +3341,30 @@ async fn open_entry(
             entry.index,
             entry.path.clone(),
             entry.size,
+            entry.encrypted,
             img_indices,
-            password
-                .filter(|s| !s.is_empty())
-                .or_else(|| archive.password().map(|s| s.to_string())),
+            supplied_pw.clone().or_else(|| archive.password().map(|s| s.to_string())),
         )
     };
+
+    // 加密条目：临时目录里可能还留着之前解出来的同名缓存（extracted_file_fresh 会直接命中），
+    // 不能因为缓存存在就绕过密码——没密码必须让前端弹密码框；本次传入的新密码也要先校验通过，
+    // 否则取消密码后双击仍能看到旧缓存，或输错密码也能靠旧缓存“打开成功”。
+    if entry_encrypted {
+        let Some(ref p) = pw else {
+            return Err("该压缩包已加密，请输入密码".into());
+        };
+        if supplied_pw.is_some() {
+            let ap = archive_path.clone();
+            let pw1 = p.clone();
+            let cache = state.open_arch.clone();
+            tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+                with_cached_archive(&cache, &ap, Some(pw1.as_str()), |arch| arch.verify_password())
+            })
+            .await
+            .map_err(|e| format!("解压线程异常：{}", e))??;
+        }
+    }
 
     // 上一次打开触发的后台图片预取如果还在跑，先取消，避免抢占当前打开的解码/磁盘
     if let Some(prev) = state.open_bg_cancel.lock().unwrap().take() {
@@ -5041,6 +5209,13 @@ fn main() {
             set_file_assoc_selected,
             image_thumbnails,
             extract_conflicts,
+            diagnose_open_failure,
+            preflight_extract,
+            ui_action,
+            error_open,
+            error_state,
+            error_close,
+            window_center_on_main,
             progress_open,
             dialog_open,
             dialog_state,

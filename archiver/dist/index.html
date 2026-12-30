@@ -4643,7 +4643,7 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
   const ARCHIVE_BOX_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7Z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/></svg>';
   const LOCK_ICON = '<svg class="lock" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 
-  const APP_VERSION = '0.3.13-beta';
+  const APP_VERSION = '0.3.15-beta';
 
   /* ---------- 密码框：自定义显示/隐藏按钮（替代 WebView2 原生图标，暗色可见、失焦不消失） ---------- */
   const ICON_EYE = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -9565,6 +9565,17 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
         const notPasswordErr = /无法打开文件|无法读取文件|文件不存在|仍在生成|仍在压缩|文件为空|拒绝访问/.test(msg);
         const mayBeEncrypted = !notPasswordErr && (msg.includes('无法识别') || msg.includes('密码'));
         if (!isArchive || !mayBeEncrypted || attempt >= 12){
+          // 缺分卷（A4）或包本身打不开（A3）：先诊断再显示独立错误弹窗
+          let diag = null;
+          try { diag = await invoke('diagnose_open_failure', { path }); } catch (err) { diag = null; }
+          if (diag && diag.kind === 'missing_volume'){
+            await showErrorDialog(diag);
+            return false;
+          }
+          if (isArchive && diag && diag.kind === 'openfail' && /无法打开|无法识别|数据错误|不是压缩包|包头|不可用|意外结束|格式/.test(msg)){
+            await showErrorDialog(diag);
+            return false;
+          }
           toast(msg);
           return false;
         }
@@ -9608,6 +9619,44 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
     await runExtract(plan.dest, undefined, undefined, { stripRoot: plan.stripRoot });
   }
 
+  /* ===== 解压/测试的结构化结果（BZERR / ui）与独立错误弹窗（A 组） ===== */
+  let lastExtractJob = null;
+  function parseBzErr(msg){
+    const s = String(msg || '');
+    const i = s.indexOf('BZERR:');
+    if (i < 0) return null;
+    try { return JSON.parse(s.slice(i + 6)); } catch (e) { return null; }
+  }
+  async function showErrorDialog(payload){
+    if (!invoke) { if (payload && payload.msg) toast(payload.msg); return; }
+    try {
+      await invoke('error_open', { payload: Object.assign({ theme: resolveTheme(appSettings.theme) }, payload || {}) });
+    } catch (e) { toast(String(e)); }
+  }
+  async function onUiAction(ev){
+    const action = ev && ev.action;
+    const p = (ev && ev.payload) || {};
+    if (action === 'open_folder'){
+      try { await invoke('reveal_path', { path: p.path || '', select: p.select !== false }); } catch (e) { toast(String(e)); }
+      return;
+    }
+    if (action === 'reselect'){ try { await openFile(); } catch (e) {} return; }
+    if (action === 'repair'){ try { await repairArchive(); } catch (e) {} return; }
+    if (action === 'change_dest'){
+      if (!lastExtractJob){ toast('没有可继续的解压任务'); return; }
+      let dest = null;
+      try { dest = await dialogApi.open({ directory: true, multiple: false, title: '解压到' }); } catch (e) { toast('无法打开文件夹对话框'); return; }
+      if (!dest) return;
+      await runExtract(dest, lastExtractJob.pw, lastExtractJob.entries, { stripRoot: lastExtractJob.stripRoot });
+      return;
+    }
+    if (action === 'recheck' || action === 'retry_extract' || action === 'continue_extract'){
+      if (!lastExtractJob){ toast('没有可继续的解压任务'); return; }
+      await runExtract(lastExtractJob.dest, lastExtractJob.pw, lastExtractJob.entries, { stripRoot: lastExtractJob.stripRoot });
+      return;
+    }
+  }
+
   let extracting = false;
   async function runExtract(dest, password, entries, opts){
     if (extracting) return;
@@ -9631,6 +9680,17 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
           pw = entered;
         }
       }
+      // 解压前预检：目标位置 / 写入权限 / FAT32 4GB 上限 / 峰值空间（含将被覆盖的旧文件）
+      let pre = null;
+      try { pre = await invoke('preflight_extract', { dest, paths: entries || null, stripRoot }); } catch (err) { pre = null; }
+      if (pre && pre.ok === false){
+        lastExtractJob = { dest, pw, entries: entries || null, stripRoot };
+        extracting = false;
+        await ensureMainVisible();
+        await showErrorDialog(pre);
+        return;
+      }
+      lastExtractJob = { dest, pw, entries: entries || null, stripRoot };
       let hits = [];
       try { hits = await invoke('extract_conflicts', { dest, paths: entries || null, stripRoot }); } catch (err) { hits = []; }
       if (hits && hits.length){
@@ -9660,8 +9720,10 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
           break;
         } catch (e) {
           const msg = String(e);
-          if (msg.includes('已取消')){
-            await progwin.finish({ ok: false, title: '已取消', sub: '解压已取消', detail: '' });
+          const bz = parseBzErr(msg);
+          if ((bz && bz.kind === 'cancel') || msg.includes('已取消')){
+            const ui = Object.assign({ kind: 'cancel', op: 'extract', archive: state.archive ? state.archive.path : '' }, bz || {});
+            await progwin.finish({ ok: false, title: '已取消', sub: '解压已取消', detail: '', ui });
             break;
           }
           if (msg.includes('密码') && attempt < 8){
@@ -9679,6 +9741,10 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
             }
             await progwin.promptResume();
             await progwin.finish({ ok: false, title: '解压失败', sub: msg, detail: msg });
+            break;
+          }
+          if (bz && bz.kind){
+            await progwin.finish({ ok: false, title: '解压失败', sub: bz.msg || '', detail: '', ui: bz });
             break;
           }
           await progwin.finish({ ok: false, title: '解压失败', sub: msg, detail: msg });
@@ -9714,6 +9780,7 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
       for (let attempt = 0; ; attempt++){
         try {
           const r = await invoke('test_archive', { password: pw, taskId: progwin.taskId });
+          const okUi = { kind: 'test_ok', items: r.items, bytes: r.bytes, elapsed: r.elapsed_ms / 1000, archive: state.archive ? state.archive.path : '' };
           await progwin.finish({
             ok: true,
             title: '测试通过',
@@ -9721,12 +9788,15 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
             elapsed: r.elapsed_ms / 1000,
             totalBytes: state.archive ? (state.archive.total_size || 0) : 0,
             dest: '',
+            ui: okUi,
           });
           return;
         } catch (e) {
           const msg = String(e);
-          if (msg.includes('已取消')){
-            await progwin.finish({ ok: false, title: '已取消', sub: '测试已取消', detail: '' });
+          const bz = parseBzErr(msg);
+          if ((bz && bz.kind === 'cancel') || msg.includes('已取消')){
+            const ui = Object.assign({ kind: 'cancel', op: 'test', archive: state.archive ? state.archive.path : '' }, bz || {});
+            await progwin.finish({ ok: false, title: '已取消', sub: '测试已取消', detail: '', ui });
             return;
           }
           if (msg.includes('密码') && attempt < 8){
@@ -9743,6 +9813,10 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
             }
             await progwin.promptResume();
             await progwin.finish({ ok: false, title: '测试失败', sub: msg, detail: msg });
+            return;
+          }
+          if (bz && bz.kind){
+            await progwin.finish({ ok: false, title: '测试失败', sub: bz.msg || '', detail: '', ui: bz });
             return;
           }
           await progwin.finish({ ok: false, title: '测试失败', sub: msg, detail: msg });
@@ -11647,6 +11721,7 @@ html[data-theme="light"] .pv-sb i{ background: rgba(15,23,42,.24); }
           applyExternalSettings(window.__dlgSettingsJson);
         });
         twm.event.listen('dlg-post', (e) => { try { onDlgPost(e && e.payload); } catch (err) {} });
+        twm.event.listen('ui-action', (e) => { try { onUiAction(e && e.payload); } catch (err) {} });
         twm.event.listen('dialog-closed', (e) => {
           applyExternalSettings(window.__dlgSettingsJson || null);
           try { onDlgClosed(e && e.payload && e.payload.kind); } catch (err) {}

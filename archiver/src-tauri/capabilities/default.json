@@ -6,6 +6,7 @@
     "main",
     "dlg", "dlg-sub",
     "progress-*",
+    "errwin",
     "menulab",
     "menupop", "menupop2"
   ],

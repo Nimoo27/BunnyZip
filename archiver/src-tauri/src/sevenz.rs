@@ -3,6 +3,7 @@
 #![allow(non_snake_case)]
 
 use serde::Serialize;
+use serde_json::json;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::fs::{self, File};
@@ -570,7 +571,8 @@ struct IOutStreamVtbl {
 struct FileOutStream {
     vtbl: *const IOutStreamVtbl,
     refs: AtomicU32,
-    file: Mutex<File>,
+    /// 与 ExtractInner.cur_file 共享句柄：替换旧文件前由回调侧把 File 取走关闭
+    file: Arc<Mutex<Option<File>>>,
     cb: *mut ExtractCallback,
 }
 
@@ -607,9 +609,18 @@ unsafe extern "system" fn out_release(this: *mut c_void) -> u32 {
 }
 unsafe extern "system" fn out_write(this: *mut c_void, data: *const c_void, size: u32, processed: *mut u32) -> HRESULT {
     let s = &*(this as *mut FileOutStream);
-    let mut f = s.file.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = s.file.lock().unwrap_or_else(|e| e.into_inner());
     let buf = std::slice::from_raw_parts(data as *const u8, size as usize);
-    match f.write(buf) {
+    let res = match guard.as_mut() {
+        Some(f) => f.write(buf),
+        None => {
+            if !processed.is_null() {
+                *processed = 0;
+            }
+            return E_FAIL;
+        }
+    };
+    match res {
         Ok(n) => {
             if !processed.is_null() {
                 *processed = n as u32;
@@ -621,9 +632,14 @@ unsafe extern "system" fn out_write(this: *mut c_void, data: *const c_void, size
             }
             S_OK
         }
-        Err(_) => {
+        Err(e) => {
             if !processed.is_null() {
                 *processed = 0;
+            }
+            // 写入失败：磁盘写满属于致命中断（停止整轮，保留已完成文件），其余记到当前条目
+            let cb = &*s.cb;
+            if let Ok(mut inner) = cb.inner.try_lock() {
+                inner.note_write_error(&e);
             }
             E_FAIL
         }
@@ -646,6 +662,19 @@ struct IExtractCbVtbl {
 
 type ProgressFn = Box<dyn Fn(u64, u64, Option<&str>, bool) + Send>;
 
+/// 单文件解压/测试失败记录（渲染 B2/B3/B4/B7 错误卡片用）
+#[derive(Clone, Debug, Serialize)]
+pub struct FileFailure {
+    /// 压缩包内条目路径
+    pub path: String,
+    /// locked / perm / toolong / space / data / other
+    pub reason: String,
+    pub detail: String,
+    /// 占用该文件的程序显示名（查不到为 None → 界面显示「占用程序未识别」）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proc: Option<String>,
+}
+
 struct ExtractInner {
     entries: Arc<Vec<Entry>>,
     out_dir: PathBuf,
@@ -667,6 +696,23 @@ struct ExtractInner {
     errors: Vec<String>,
     cancelled: Arc<AtomicBool>,
     last_emit: Instant,
+    /// 逐文件失败记录（占用 / 权限 / 数据损坏…），不致命：其余文件继续解压
+    failures: Vec<FileFailure>,
+    /// 致命中断原因：Some("space") = 写入中途磁盘写满
+    fatal: Option<&'static str>,
+    /// 成功落盘的文件数
+    done_files: usize,
+    /// 本轮文件总数（不含目录）
+    total_files: usize,
+    /// 是否为「写同目录临时文件、写完再原子替换」模式（flat 预览直写关闭；测试不写盘）
+    temp_enabled: bool,
+    /// 当前文件写入句柄（与 FileOutStream 共享）
+    cur_file: Option<Arc<Mutex<Option<File>>>>,
+    /// 当前文件的临时路径与最终路径
+    cur_temp: Option<PathBuf>,
+    cur_final: Option<PathBuf>,
+    /// 当前条目在 get_stream 阶段就被跳过（建临时文件失败或冲突跳过），SetOperationResult 不再处理
+    cur_skip: bool,
 }
 
 impl ExtractInner {
@@ -682,6 +728,43 @@ impl ExtractInner {
             .and_then(|i| self.entries.get(i as usize))
             .map(|e| e.path.clone());
         p(done, self.total, cur.as_deref(), force);
+    }
+
+    fn cur_entry_path(&self) -> String {
+        self.cur_index
+            .and_then(|i| self.entries.get(i as usize))
+            .map(|e| e.path.clone())
+            .unwrap_or_default()
+    }
+
+    /// 关闭并丢弃当前文件句柄（替换前必须释放句柄）
+    fn close_cur_file(&mut self) {
+        if let Some(arc) = self.cur_file.take() {
+            if let Ok(mut g) = arc.lock() {
+                g.take();
+            }
+        }
+    }
+
+    fn drop_cur_temp(&mut self) {
+        if let Some(t) = self.cur_temp.take() {
+            let _ = fs::remove_file(&t);
+        }
+    }
+
+    /// 写入失败（out_write 调用）：盘满 → 致命中断；否则记到当前条目
+    fn note_write_error(&mut self, e: &std::io::Error) {
+        if crate::uierr::is_disk_full(e) {
+            self.fatal = Some("space");
+        } else {
+            let path = self.cur_entry_path();
+            self.failures.push(FileFailure {
+                path,
+                reason: crate::uierr::reason_of_io(e).to_string(),
+                detail: e.to_string(),
+                proc: None,
+            });
+        }
     }
 }
 
@@ -768,31 +851,86 @@ unsafe extern "system" fn cb_prepare(_this: *mut c_void, _mode: i32) -> HRESULT 
 unsafe extern "system" fn cb_result(this: *mut c_void, op_res: i32) -> HRESULT {
     let cb = &*(this as *mut ExtractCallback);
     if let Ok(mut inner) = cb.inner.try_lock() {
-        if op_res != 0 {
-            let msg = match op_res {
-                1 => "不支持的压缩方法",
-                2 => "数据错误",
-                3 => "CRC 校验错误",
-                4 => "数据不可用",
-                5 => "数据意外结束",
-                6 => "数据后有多余内容",
-                7 => "不是压缩包",
-                8 => "压缩包头损坏",
-                9 => "密码错误",
-                _ => "解压错误",
-            };
+        let had = inner.cur_index.take();
+        if let Some(ci) = had {
             let name = inner
-                .cur_index
-                .and_then(|i| inner.entries.get(i as usize))
+                .entries
+                .get(ci as usize)
                 .map(|e| e.path.clone())
                 .unwrap_or_default();
-            inner.errors.push(format!("{}: {}", name, msg));
-        }
-        if inner.cur_index.take().is_some() {
+            let skip = inner.cur_skip;
+            inner.cur_skip = false;
             let w = if inner.test_mode && inner.cur_written == 0 { inner.cur_total } else { inner.cur_written };
             inner.done += w;
             inner.cur_written = 0;
             inner.cur_total = 0;
+            if inner.fatal.is_some() {
+                // 致命中断（盘满）：只清理当前临时文件
+                inner.close_cur_file();
+                inner.drop_cur_temp();
+                inner.cur_final = None;
+            } else if !skip {
+                if op_res != 0 {
+                    // 读取/校验失败：当前条目作废（删掉临时文件、旧文件不动），其余继续
+                    inner.close_cur_file();
+                    inner.drop_cur_temp();
+                    inner.cur_final = None;
+                    let msg = match op_res {
+                        1 => "不支持的压缩方法",
+                        2 => "数据错误",
+                        3 => "CRC 校验错误",
+                        4 => "数据不可用",
+                        5 => "数据意外结束",
+                        6 => "数据后有多余内容",
+                        7 => "不是压缩包",
+                        8 => "压缩包头损坏",
+                        9 => "密码错误",
+                        _ => "解压错误",
+                    };
+                    inner.failures.push(FileFailure {
+                        path: name,
+                        reason: "data".into(),
+                        detail: msg.to_string(),
+                        proc: None,
+                    });
+                } else if let Some(temp) = inner.cur_temp.take() {
+                    // 写完并关闭句柄后再原子替换旧文件；替换失败只删临时文件，旧文件保持原样
+                    inner.close_cur_file();
+                    let final_p = inner.cur_final.take();
+                    match final_p {
+                        Some(dst) => match crate::uierr::move_replace(&temp, &dst) {
+                            Ok(()) => {
+                                inner.done_files += 1;
+                            }
+                            Err(e) => {
+                                let _ = fs::remove_file(&temp);
+                                let existed = dst.exists();
+                                let (reason, proc, detail) =
+                                    crate::uierr::classify_replace_error(&dst, &e, existed);
+                                inner.failures.push(FileFailure {
+                                    path: name,
+                                    reason,
+                                    detail,
+                                    proc,
+                                });
+                            }
+                        },
+                        None => {
+                            inner.done_files += 1;
+                        }
+                    }
+                } else {
+                    // 直写（flat 预览缓存）或测试模式成功
+                    inner.close_cur_file();
+                    inner.cur_final = None;
+                    if !inner.test_mode {
+                        inner.done_files += 1;
+                    }
+                }
+            } else {
+                inner.close_cur_file();
+                inner.cur_final = None;
+            }
         }
         inner.emit(true);
     }
@@ -853,6 +991,7 @@ unsafe extern "system" fn cb_get_stream(
                 inner.cur_index = Some(index);
                 inner.cur_written = 0;
                 inner.cur_total = entry.size;
+                inner.cur_skip = true;
                 inner.emit(true);
                 return S_OK;
             }
@@ -863,24 +1002,66 @@ unsafe extern "system" fn cb_get_stream(
         }
     }
     if let Some(parent) = out_path.parent() {
-        let _ = fs::create_dir_all(parent);
+        if let Err(e) = fs::create_dir_all(parent) {
+            inner.cur_index = Some(index);
+            inner.cur_written = 0;
+            inner.cur_total = entry.size;
+            inner.cur_skip = true;
+            if crate::uierr::is_disk_full(&e) {
+                inner.fatal = Some("space");
+            } else {
+                inner.failures.push(FileFailure {
+                    path: entry.path.clone(),
+                    reason: crate::uierr::reason_of_io(&e).to_string(),
+                    detail: e.to_string(),
+                    proc: None,
+                });
+            }
+            inner.emit(true);
+            return S_OK;
+        }
     }
-    let file = match File::create(&out_path) {
+    // 覆盖写：先写同目录临时文件，完整写完并关闭句柄后再原子替换旧文件（中断/失败都不伤旧文件）
+    let use_temp = inner.temp_enabled && inner.flat.is_none();
+    let write_path = if use_temp { temp_sibling(&out_path) } else { out_path.clone() };
+    let file = match File::create(&write_path) {
         Ok(f) => f,
         Err(e) => {
-            inner.errors.push(format!("无法创建 {}: {}", out_path.display(), e));
-            return E_FAIL;
+            inner.cur_index = Some(index);
+            inner.cur_written = 0;
+            inner.cur_total = entry.size;
+            inner.cur_skip = true;
+            if crate::uierr::is_disk_full(&e) {
+                inner.fatal = Some("space");
+            } else {
+                let existed = out_path.exists();
+                let (reason, proc, detail) =
+                    crate::uierr::classify_replace_error(&out_path, &e, existed && use_temp);
+                inner.failures.push(FileFailure {
+                    path: entry.path.clone(),
+                    reason,
+                    detail,
+                    proc,
+                });
+            }
+            inner.emit(true);
+            return S_OK;
         }
     };
     inner.cur_index = Some(index);
     inner.cur_written = 0;
     inner.cur_total = entry.size;
+    inner.cur_skip = false;
+    inner.cur_temp = if use_temp { Some(write_path) } else { None };
+    inner.cur_final = if use_temp { Some(out_path) } else { None };
+    let shared = Arc::new(Mutex::new(Some(file)));
+    inner.cur_file = Some(shared.clone());
     inner.emit(true);
 
     let os = Box::new(FileOutStream {
         vtbl: &OUT_STREAM_VTBL,
         refs: AtomicU32::new(1),
-        file: Mutex::new(file),
+        file: shared,
         cb: this as *mut ExtractCallback,
     });
     *out_stream = Box::into_raw(os) as *mut c_void;
@@ -973,6 +1154,19 @@ fn unique_path(path: &Path) -> PathBuf {
         }
     }
     path.to_path_buf()
+}
+
+/// 覆盖写用的同目录临时文件名：`.<原文件名>.<pid>.bztemporary`
+fn temp_sibling(final_path: &Path) -> PathBuf {
+    let raw = final_path
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "file".into());
+    let mut name = raw.chars().take(60).collect::<String>();
+    let mut p = final_path.to_path_buf();
+    name = format!(".{}.{}.bztemporary", name, std::process::id());
+    p.set_file_name(name);
+    p
 }
 
 pub struct Archive {
@@ -1547,6 +1741,24 @@ impl Archive {
         .map(|_| ())
     }
 
+    /// 校验当前密码能否解开包内加密条目（取最小的加密条目试解一次，不写盘）。
+    /// 供“命中已解压的临时缓存、但仍需确认密码”的场景使用。
+    pub fn verify_password(&self) -> Result<(), String> {
+        let Some(idx) = self
+            .entries
+            .iter()
+            .filter(|e| e.encrypted && !e.is_dir)
+            .min_by_key(|e| e.size)
+            .map(|e| e.index)
+        else {
+            return Ok(());
+        };
+        if self.password.is_none() {
+            return Err("该压缩包已加密，请输入密码".into());
+        }
+        self.verify_password_entry(idx)
+    }
+
     pub fn extract_all<F>(
         &self,
         out_dir: &Path,
@@ -1705,6 +1917,15 @@ impl Archive {
                 .map(|e| e.size)
                 .sum(),
         };
+        let total_files: usize = match indices {
+            Some(list) => list
+                .iter()
+                .filter_map(|&i| self.entries.get(i as usize))
+                .filter(|e| !e.is_dir)
+                .count(),
+            None => self.entries.iter().filter(|e| !e.is_dir).count(),
+        };
+        let temp_enabled = !test_mode && flat.is_none();
         if !test_mode {
             // 加密条目：先确认密码可用，再建目录/写文件。
             // 否则无密码或密码错误时 7z 会逐条跳过，留下满目录 0 字节空壳，进度还会被“跳过”的字节顶到 99% 假完成。
@@ -1729,7 +1950,19 @@ impl Archive {
                 // 取最小的加密条目试解一次（test_mode 不写盘）校验密码
                 self.verify_password_entry(idx)?;
             }
-            fs::create_dir_all(out_dir).map_err(|e| format!("无法创建目标文件夹：{}", e))?;
+            if let Err(e) = fs::create_dir_all(out_dir) {
+                let dest_s = out_dir.to_string_lossy().to_string();
+                let kind = match e.raw_os_error() {
+                    Some(5) | Some(32) | Some(33) => "noperm",
+                    Some(3) | Some(2) => "nodest",
+                    _ => "io",
+                };
+                return Err(crate::uierr::bz(json!({
+                    "kind": kind,
+                    "dest": dest_s,
+                    "msg": format!("无法创建目标文件夹：{}", e),
+                })));
+            }
         }
 
         let crypto = match &self.password {
@@ -1759,6 +1992,15 @@ impl Archive {
                 errors: Vec::new(),
                 cancelled,
                 last_emit: Instant::now(),
+                failures: Vec::new(),
+                fatal: None,
+                done_files: 0,
+                total_files,
+                temp_enabled,
+                cur_file: None,
+                cur_temp: None,
+                cur_final: None,
+                cur_skip: false,
             }),
         });
         let cb_ptr = Box::into_raw(cb);
@@ -1785,8 +2027,79 @@ impl Archive {
             }
         }
         let inner = cb.inner.lock().unwrap_or_else(|e| e.into_inner());
-        if hr == E_ABORT {
-            return Err("已取消".into());
+        let dest_s = out_dir.to_string_lossy().to_string();
+        let archive_s = self.path.to_string_lossy().to_string();
+        // 1) 写入中途磁盘写满：致命中断，已完成文件保留在原处
+        if inner.fatal == Some("space") {
+            let remaining = total.saturating_sub(inner.done + inner.cur_written);
+            let free = crate::uierr::free_space(out_dir).unwrap_or(0);
+            let need = remaining.max(1);
+            return Err(crate::uierr::bz(json!({
+                "kind": "space",
+                "phase": "mid",
+                "dest": dest_s,
+                "archive": archive_s,
+                "need": need,
+                "free": free,
+                "lack": need.saturating_sub(free),
+                "done": inner.done_files,
+                "total": inner.total_files,
+                "msg": "磁盘空间不足",
+            })));
+        }
+        // 2) 用户取消：已完成文件保留、未写完的临时文件已删
+        if inner.cancelled.load(Ordering::Relaxed) || hr == E_ABORT {
+            return Err(crate::uierr::bz(json!({
+                "kind": "cancel",
+                "op": if test_mode { "test" } else { "extract" },
+                "dest": dest_s,
+                "archive": archive_s,
+                "done": inner.done_files,
+                "total": inner.total_files,
+                "msg": "已取消",
+            })));
+        }
+        // 3) 逐文件失败（占用 / 权限 / 路径过长 / 数据损坏）：其余文件已完成并保留
+        if !inner.failures.is_empty() {
+            let bad = inner.failures.len();
+            if test_mode {
+                let ok = inner.total_files.saturating_sub(bad);
+                return Err(crate::uierr::bz(json!({
+                    "kind": "corrupt",
+                    "op": "test",
+                    "archive": archive_s,
+                    "dest": dest_s,
+                    "bad": bad,
+                    "ok": ok,
+                    "total": inner.total_files,
+                    "failures": inner.failures,
+                    "msg": format!("{} 个文件校验未通过", bad),
+                })));
+            }
+            let all_data = inner.failures.iter().all(|f| f.reason == "data");
+            if all_data {
+                return Err(crate::uierr::bz(json!({
+                    "kind": "corrupt",
+                    "op": "extract",
+                    "archive": archive_s,
+                    "dest": dest_s,
+                    "bad": bad,
+                    "ok": inner.done_files,
+                    "total": inner.total_files,
+                    "failures": inner.failures,
+                    "msg": format!("{} 个文件数据损坏", bad),
+                })));
+            }
+            return Err(crate::uierr::bz(json!({
+                "kind": "failures",
+                "op": "extract",
+                "archive": archive_s,
+                "dest": dest_s,
+                "done": inner.done_files,
+                "total": inner.total_files,
+                "failures": inner.failures,
+                "msg": format!("{} 个文件解压失败", bad),
+            })));
         }
         if hr < 0 && inner.errors.is_empty() {
             return Err(format!("处理失败（错误码 0x{:08X}）", hr as u32));
@@ -3718,6 +4031,61 @@ mod tests {
             assert_eq!(fs::read_to_string(&got).unwrap().trim(), "hello bunny");
             assert!(ex.join("testdata/素材/视频/切片/直播切片_01.mp4").exists());
         }
+    }
+
+    #[test]
+    fn temp_replace_partial_failure_and_cleanup() {
+        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../_tmp"));
+        let src = root.join("err_src");
+        let _ = fs::remove_dir_all(&src);
+        fs::create_dir_all(src.join("tdata")).unwrap();
+        fs::write(src.join("tdata/a.txt"), "NEW-A").unwrap();
+        fs::write(src.join("tdata/b.txt"), "NEW-B").unwrap();
+        let arc = root.join("out/err_case.zip");
+        let _ = fs::remove_file(&arc);
+        compress(&[src.clone()], &arc, 1, 5, None, 0, Arc::new(AtomicBool::new(false)), |_, _, _, _, _, _| {}).unwrap();
+        let ar = open(&arc).unwrap();
+        let dest = root.join("out/err_dest");
+        let _ = fs::remove_dir_all(&dest);
+        fs::create_dir_all(dest.join("err_src/tdata")).unwrap();
+        // 旧内容 + 把 b.txt 设为只读（模拟不可覆盖）
+        fs::write(dest.join("err_src/tdata/a.txt"), "OLD-A").unwrap();
+        fs::write(dest.join("err_src/tdata/b.txt"), "OLD-B").unwrap();
+        let mut perm = fs::metadata(dest.join("err_src/tdata/b.txt")).unwrap().permissions();
+        perm.set_readonly(true);
+        fs::set_permissions(dest.join("err_src/tdata/b.txt"), perm).unwrap();
+
+        // 1) 覆盖成功一个、失败一个：a 被替换为新内容，b 保持旧内容，报错是结构化 failures，且不残留临时文件
+        let err = ar
+            .extract_all(&dest, Arc::new(AtomicBool::new(false)), Conflict::Overwrite, |_, _, _, _| {})
+            .expect_err("readonly target should fail");
+        let v = crate::uierr::parse_bz(&err).unwrap_or_else(|| panic!("not BZERR: {}", err));
+        assert_eq!(v["kind"], "failures", "{}", err);
+        assert_eq!(v["done"], 1);
+        assert_eq!(v["total"], 2);
+        let fails = v["failures"].as_array().unwrap();
+        assert_eq!(fails.len(), 1);
+        assert!(fails[0]["path"].as_str().unwrap().ends_with("b.txt"));
+        assert_eq!(fails[0]["reason"], "perm");
+        assert_eq!(fs::read_to_string(dest.join("err_src/tdata/a.txt")).unwrap(), "NEW-A");
+        assert_eq!(fs::read_to_string(dest.join("err_src/tdata/b.txt")).unwrap(), "OLD-B");
+        let leftover: Vec<_> = fs::read_dir(dest.join("err_src/tdata"))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains("bztemporary"))
+            .collect();
+        assert!(leftover.is_empty(), "temp files left: {:?}", leftover);
+
+        // 2) 去掉只读后重跑：两个都覆盖成功，旧内容被替换
+        let mut perm = fs::metadata(dest.join("err_src/tdata/b.txt")).unwrap().permissions();
+        perm.set_readonly(false);
+        fs::set_permissions(dest.join("err_src/tdata/b.txt"), perm).unwrap();
+        ar.extract_all(&dest, Arc::new(AtomicBool::new(false)), Conflict::Overwrite, |_, _, _, _| {})
+            .expect("second extract should succeed");
+        assert_eq!(fs::read_to_string(dest.join("err_src/tdata/b.txt")).unwrap(), "NEW-B");
+        let _ = fs::remove_dir_all(&src);
+        let _ = fs::remove_dir_all(&dest);
+        let _ = fs::remove_file(&arc);
     }
 
     #[test]

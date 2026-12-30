@@ -1,6 +1,6 @@
 [package]
 name = "bunnyzip-installer-launcher"
-version = "0.3.13-beta"
+version = "0.3.15-beta"
 edition = "2021"
 
 [[bin]]

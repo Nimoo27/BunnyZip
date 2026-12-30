@@ -373,6 +373,75 @@
   .prog-actions .prog-main.ok{ background:#30d158; border:none; color:#fff; font-weight:600; box-shadow: 0 4px 12px rgba(48,209,88,.28); }
   .prog-actions .prog-main.ok:hover{ background:#46db6c; }
   .hidden{ display:none !important; }
+
+  /* ================= 错误/结果视图（B 组：失败与完成直接显示在进度窗里，不再叠弹窗） ================= */
+  #pwFail{ display:none; }
+  body.fail-mode #progCard{ display:none; }
+  body.fail-mode #pwFail{ display:block; }
+  #pwFail .progwin{ position:relative; width:555px; color:var(--text); background:var(--glass-bg); border:1px solid var(--glass-border); border-radius:10px; box-shadow:var(--glass-shadow); overflow:hidden; }
+  #pwFail .pw-head{ padding:10px 16px 11px; }
+  html[data-theme="dark"] #pwFail .pw-head{ background:rgba(255,255,255,.03); border-bottom:1px solid rgba(255,255,255,.09); }
+  html[data-theme="light"] #pwFail .pw-head{ background:rgba(255,255,255,.32); border-bottom:1px solid rgba(15,23,42,.09); }
+  #pwFail .pw-bar{ display:flex; align-items:center; gap:8px; padding:0 0 9px; font-size:12px; color:var(--text); font-weight:600; }
+  #pwFail .pw-bar .ph-title{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+  #pwFail .pw-bar .sub-pct{ margin-left:auto; font-size:11.5px; color:var(--text-2); font-weight:500; font-variant-numeric:tabular-nums; margin-right:4px; flex-shrink:0; }
+  #pwFail .pw-wbtns{ display:flex; gap:2px; flex-shrink:0; }
+  #pwFail .pw-wbtns button{ width:24px; height:20px; border:0; background:transparent; border-radius:5px; display:grid; place-items:center; color:var(--text-2); cursor:pointer; padding:0; }
+  #pwFail .pw-wbtns button:hover{ background:var(--hover); color:var(--text); }
+  #pwFail .pw-wbtns svg{ width:11px; height:11px; }
+  #pwFail .pw-track{ height:4px; margin:0; border-radius:99px; background:rgba(128,140,160,.22); display:flex; overflow:hidden; }
+  #pwFail .pw-track i{ display:block; height:100%; }
+  #pwFail .pw-body{ padding:13px 16px 13px; }
+  #pwFail .err-top{ display:flex; align-items:center; gap:11px; margin-bottom:12px; }
+  #pwFail .err-ic{ width:40px; height:40px; flex-shrink:0; border-radius:10px; display:grid; place-items:center; background:transparent; border:1px solid color-mix(in srgb, currentColor 45%, transparent); box-shadow:none; }
+  #pwFail .err-ic svg{ width:25px; height:25px; }
+  html[data-theme="dark"] #pwFail .err-ic.warn{ color:#f5a623; }
+  html[data-theme="dark"] #pwFail .err-ic.danger{ color:#ef5350; }
+  html[data-theme="dark"] #pwFail .err-ic.info{ color:#38a0ff; }
+  html[data-theme="dark"] #pwFail .err-ic.ok{ color:#3ddc84; }
+  html[data-theme="light"] #pwFail .err-ic.warn{ color:#c27000; }
+  html[data-theme="light"] #pwFail .err-ic.danger{ color:#d92d20; }
+  html[data-theme="light"] #pwFail .err-ic.info{ color:#0a6edc; }
+  html[data-theme="light"] #pwFail .err-ic.ok{ color:#128a4a; }
+  #pwFail .err-title{ font-size:14px; font-weight:700; margin:0 0 4px; line-height:1.4; color:var(--text); letter-spacing:.1px; }
+  #pwFail .err-lead{ font-size:12px; line-height:1.6; color:var(--text-2); }
+  #pwFail .err-lead b{ color:var(--text); font-weight:600; }
+  #pwFail .loc-line{ display:flex; align-items:center; gap:5px; margin:0 0 9px; font-size:11.5px; line-height:1.45; color:var(--text-2); }
+  #pwFail .loc-line svg{ width:13px; height:13px; flex-shrink:0; color:var(--text-3); }
+  #pwFail .loc-line .loc-k{ color:var(--text-3); flex-shrink:0; margin-right:2px; }
+  #pwFail .loc-line code{ font-family:Consolas,"Microsoft YaHei",monospace; font-size:11.5px; color:var(--text); word-break:break-all; user-select:text; -webkit-user-select:text; }
+  #pwFail .simple-card{ margin-top:10px; padding:4px 11px; border-radius:8px; background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.10); }
+  html[data-theme="light"] #pwFail .simple-card{ background:rgba(255,255,255,.78); border-color:rgba(15,23,42,.10); }
+  #pwFail .file-row.clean{ display:flex; align-items:center; gap:9px; padding:5px 0; min-width:0; border-bottom:1px solid var(--border); }
+  #pwFail .file-row.clean:last-child{ border-bottom:none; }
+  #pwFail .file-row.clean .fname{ flex:1; min-width:0; font-size:12px; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #pwFail .file-row.clean .proc{ flex-shrink:0; font-size:11px; color:var(--text-2); background:none; border:none; border-radius:0; padding:0; white-space:nowrap; }
+  #pwFail .file-row.clean .proc.unknown{ color:var(--text-3); }
+  #pwFail .simple-card .grp-row{ display:flex; align-items:center; gap:9px; padding:5px 0; font-size:12px; }
+  #pwFail .grp-row + .grp-row{ border-top:1px solid var(--border); }
+  #pwFail .grp-dot{ width:7px; height:7px; border-radius:99px; background:var(--edanger,#ef5350); flex-shrink:0; }
+  #pwFail .grp-cnt{ margin-left:auto; font-size:11.5px; color:var(--text-2); font-variant-numeric:tabular-nums; flex-shrink:0; }
+  /* 多条目名单：卡片封顶约 4 行半，超出在卡片内滚动，窗口高度不随条目数增长 */
+  #pwFail .simple-card.scroll-list{ max-height:128px; overflow-y:auto; overscroll-behavior:contain; padding-right:4px; }
+  #pwFail .simple-card.scroll-list::-webkit-scrollbar{ width:6px; }
+  #pwFail .simple-card.scroll-list::-webkit-scrollbar-track{ background:transparent; }
+  #pwFail .simple-card.scroll-list::-webkit-scrollbar-thumb{ background:rgba(128,140,160,.36); border-radius:99px; }
+  #pwFail .simple-card.scroll-list::-webkit-scrollbar-thumb:hover{ background:rgba(128,140,160,.55); }
+  #pwFail .simple-card.scroll-list::-webkit-scrollbar-button{ display:none; width:0; height:0; }
+  #pwFail .stat-card{ margin-top:10px; padding:6px 12px; }
+  #pwFail .bar-slim{ height:5px; border-radius:99px; overflow:hidden; display:flex; background:rgba(128,140,160,.22); margin:3px 0 7px; }
+  #pwFail .bar-slim .u{ background:#f59e0b; height:100%; display:block; }
+  #pwFail .mini-stats{ display:flex; gap:14px; font-size:11.5px; color:var(--text-2); margin-bottom:2px; }
+  #pwFail .mini-stats b{ color:var(--text); font-weight:600; margin-left:4px; }
+  #pwFail .mini-stats .bad b{ color:#ef5350; }
+  html[data-theme="light"] #pwFail .mini-stats .bad b{ color:#d92d20; }
+  #pwFail .foot{ display:flex; align-items:center; margin:13px -16px -13px; padding:9px 16px; border-top:1px solid rgba(255,255,255,.10); background:rgba(8,11,18,.26); }
+  html[data-theme="light"] #pwFail .foot{ border-top-color:rgba(15,23,42,.10); background:rgba(255,255,255,.46); }
+  #pwFail .acts{ display:flex; align-items:center; gap:8px; margin-left:auto; }
+  #pwFail .btn{ height:29px; padding:0 12px; border-radius:6px; border:1px solid var(--border); background:transparent; color:var(--text); font-family:inherit; font-size:12px; cursor:pointer; white-space:nowrap; }
+  #pwFail .btn:hover{ background:var(--hover); border-color:var(--sep); }
+  #pwFail .btn.primary{ border:none; background:var(--accent); color:#fff; font-weight:600; box-shadow:0 3px 10px rgba(10,132,255,.30); }
+  #pwFail .btn.primary:hover{ background:#2a92ff; }
 </style>
 </head>
 <body>
@@ -433,6 +502,7 @@
       <button class="btn prog-main" id="progMain">打开文件夹</button>
     </div>
   </div>
+  <div id="pwFail"></div>
 <script>
 (() => {
   const twApi = window.__TAURI__;
@@ -471,6 +541,7 @@
     main: document.getElementById('progMain'),
     close: document.getElementById('progClose'),
     min: document.getElementById('progMin'),
+    failRoot: document.getElementById('pwFail'),
   };
   const STAT_ACTIVE = '<svg class="spin" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3a9 9 0 1 1-6.4 2.6"/></svg>';
   const STAT_DONE = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
@@ -891,6 +962,9 @@
     el.error.textContent = '';
     el.error.classList.remove('show');
     el.card.classList.remove('done', 'indet', 'fail', 'stalled', 'paused');
+    document.body.classList.remove('fail-mode');
+    if (el.failRoot){ el.failRoot.innerHTML = ''; }
+    curUi = null;
     el.stallTxt.textContent = STALL_TEXT;
     el.title.textContent = TITLES[st.kind] || '处理中';
     el.sub.textContent = st.baseSub;
@@ -1018,6 +1092,7 @@
     }
   }
   function failShow(r){
+    if (r && showResultUi(r.ui)) return;
     if (!st.active && st.done) return;
     clearTimer();
     st.active = false;
@@ -1063,8 +1138,152 @@
     scheduleFit();
     setTimeout(scheduleFit, 60);
   }
+
+  /* ================= 错误/结果视图（B 组） ================= */
+  let curUi = null;
+  const FW_ICONS = {"disk": "<svg viewBox=\"0 0 24 24\" fill=\"none\"><rect x=\"2.2\" y=\"3.4\" width=\"19.6\" height=\"17.2\" rx=\"3.2\" fill=\"currentColor\" fill-opacity=\".13\" stroke=\"currentColor\" stroke-width=\"1.8\"/><path d=\"M2.2 14.2h19.6\" stroke=\"currentColor\" stroke-width=\"1.7\"/><circle cx=\"6.4\" cy=\"17.6\" r=\"1.35\" fill=\"currentColor\"/><path d=\"M10.2 17.6h3.2\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\"/><circle cx=\"18.6\" cy=\"18\" r=\"4.9\" fill=\"#f59e0b\"/><path d=\"M18.6 15.4v3.3\" stroke=\"#fff\" stroke-width=\"1.9\" stroke-linecap=\"round\"/><circle cx=\"18.6\" cy=\"20.4\" r=\"1.05\" fill=\"#fff\"/></svg>", "books": "<svg viewBox=\"0 0 1024 1024\" fill=\"none\"><g transform=\"translate(46,52) scale(0.92)\"><path d=\"M907.636364 907.636364H246.690909C174.545455 907.636364 116.363636 849.454545 116.363636 777.309091v-4.654546c0-72.145455 58.181818-130.327273 130.327273-130.327272H907.636364V907.636364z\" fill=\"currentColor\" fill-opacity=\".2\"/><path d=\"M907.636364 642.327273H246.690909C174.545455 642.327273 116.363636 584.145455 116.363636 512v-4.654545c0-72.145455 58.181818-130.327273 130.327273-130.327273H907.636364v265.309091z\" fill=\"currentColor\" fill-opacity=\".34\"/><path d=\"M907.636364 379.345455H246.690909c-72.145455 0-130.327273-58.181818-130.327273-130.327273v-4.654546C116.363636 174.545455 174.545455 116.363636 246.690909 116.363636H907.636364v262.981819z\" fill=\"currentColor\" fill-opacity=\".5\"/><path d=\"M907.636364 118.690909c-60.509091 11.636364-107.054545 65.163636-107.054546 128s46.545455 118.690909 107.054546 128v-256zM907.636364 384c-60.509091 11.636364-107.054545 65.163636-107.054546 128s46.545455 118.690909 107.054546 128v-256zM907.636364 646.981818c-60.509091 11.636364-107.054545 65.163636-107.054546 128s46.545455 118.690909 107.054546 128v-256z\" fill=\"currentColor\"/></g><circle cx=\"826\" cy=\"836\" r=\"186\" fill=\"#f59e0b\"/><path d=\"M772 830v-44a54 54 0 0 1 108 0v44\" fill=\"none\" stroke=\"#fff\" stroke-width=\"44\" stroke-linecap=\"round\"/><rect x=\"740\" y=\"822\" width=\"172\" height=\"136\" rx=\"32\" fill=\"#fff\"/><circle cx=\"826\" cy=\"878\" r=\"18\" fill=\"#c96e00\"/><rect x=\"816\" y=\"884\" width=\"20\" height=\"36\" rx=\"10\" fill=\"#c96e00\"/></svg>", "tri": "<svg viewBox=\"0 0 24 24\" fill=\"none\"><path d=\"M10.5 4.5L2.8 17.9a1.75 1.75 0 001.5 2.6h15.4a1.75 1.75 0 001.5-2.6L13.5 4.5a1.85 1.85 0 00-3 0z\" fill=\"currentColor\" fill-opacity=\".12\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linejoin=\"round\"/><path d=\"M12 8.8v4.5\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"/><circle cx=\"12\" cy=\"16.5\" r=\"1.15\" fill=\"currentColor\"/></svg>", "zipWrench": "<svg viewBox=\"0 0 1247 1024\" fill=\"none\"><g transform=\"translate(97,65) scale(0.88)\"><path d=\"M1139.9731 486.672885c28.791873 0 27.274353-23.665115 27.274352-53.810452V317.407842c0-73.825315-3.691266-86.867788-48.314567-128.16895l-147.773673-136.904946c-18.743427-17.389963-21.368327-14.23188-46.304879-14.23188H55.11009c-22.639763 0-35.149053 10.08946-16.44664 31.539815l156.468655 156.22257c30.555478 30.432436 36.256433 38.881333 37.404826 68.452473 0.779267 22.229623 0.20507 44.582288 0.20507 66.934953v73.538217c0 13.698697-2.214759 37.691925-35.436151 4.552561L55.52023 297.762105a14.970133 14.970133 0 0 0-20.9992 0 14.847091 14.847091 0 0 0 0 20.917173l136.94596 136.658862c13.329571 13.329571 27.971592 26.94624 40.275811 41.260148 13.370585 15.790415 19.112554 30.145337 20.38399 50.611355 0.410141 6.193124 0.574197 13.042472 0.61521 20.999201 0.082028 16.159541-0.20507 32.319083-0.20507 48.396596 0 20.466018 0.164056 40.97305 0.20507 61.35704 0.082028 12.427261-2.82997 28.381732-21.90151 10.745685l-0.328112-0.328113-0.287099-0.328112-0.656225-0.574197L56.709638 534.823396c-6.398194-6.480222-16.118527-9.720333-23.542072-1.435492-4.83966 5.372842-4.470533 15.257232 1.148393 20.835144l0.205071 0.246085 141.08838 140.842296c7.423546 7.382532 14.847091 14.888105 22.311651 22.188609a0.820281 0.820281 0 0 0 0.328113 0.328112 0.820281 0.820281 0 0 0 0.328112 0.328113l0.082028 0.082028c0.082028 0.164056 0.164056 0.164056 0.246085 0.246084 21.286299 21.368327 30.350407 31.170689 32.442124 53.441326 1.640563 18.989512 1.271436 39.906684 1.394478 61.192983 0.164056 23.583087 0.246084 46.920089-0.041014 69.600867-0.246084 15.462302-1.31245 30.801562-26.618127 5.454871L55.52023 757.857877a14.888105 14.888105 0 0 0-20.9992 0 14.765063 14.765063 0 0 0 0 20.835144l150.562629 150.398573c6.398194 6.275152 10.29453 10.581629 13.329571 13.944782 5.659941 6.111096 8.941066 9.761347 14.765063 13.534641 25.182635 19.768779 43.59795 21.204271 74.604583 22.270637h822.537055c15.54433 0 29.57114-7.341517 39.537558-19.194582 6.685292-7.8747 11.647994-17.882132 13.862754-28.955929 2.41983-8.325855 3.52721-17.225907 3.527209-25.22365v-126.036219c0-30.965618-4.716617-55.081888-30.145337-55.081888 24.649453 0 30.145337-25.059593 30.145337-49.503975v-138.955649c0-25.42872-1.681577-49.216877-27.274352-49.216877z m-16.897795-251.375199a215.939048 215.939048 0 0 0-20.466018-21.040215c8.98208 8.284841 16.241569 14.806077 20.466018 21.040215z m-22.229623-22.59875l-0.082028-0.082028c0.082028 0 0.082028 0.041014 0.082028 0.082028zM323.383083 93.265982l115.741689 115.536618H315.016214L199.274525 93.265982h124.108558zM245.579404 236.897234c-7.300503-8.284841-16.241569-18.620385-29.489113-31.908942L77.749853 66.852925l138.340438 138.135367 0.574197 0.533183 0.656225 0.656225v0.041014l0.533183 0.574197c0.246084 0.164056 0.410141 0.410141 0.574197 0.574197h0.082028c12.017121 12.099149 20.794131 21.245285 27.069283 29.530126z m120.29425 695.393457h-30.227366v-130.670808h30.227366v130.670808z m0-242.639203h-30.227366V559.021694h30.227366v130.629794z m0-237.9636h-30.227366V321.058094h30.227366v130.629794z m57.050563 480.602803h-30.186351v-130.670808h30.186351v130.670808z m0-242.639203h-30.186351V559.021694h30.186351v130.629794z m0-237.9636h-30.186351V321.058094h30.186351v130.629794z m687.395714 497.62364z m0.246085-210.115051z m15.790414-272.251357c-1.271436 1.189408-2.788956 1.886647-4.224448 2.747942 1.968675-1.189408 3.978364-2.378816 5.577912-4.101406a21.040215 21.040215 0 0 1-1.353464 1.353464z m-9.18715-182.717656c-2.214759-0.779267-4.470533-1.599549-6.849349-1.599548h-340.170647c3.814308 25.141621 3.814308 63.407743 3.814307 132.147314v562.630932h-113.567943V411.042951c0-82.725367-0.082028-112.009409-6.070082-128.415035H287.700847a23.911199 23.911199 0 0 0-17.389963 8.038756 29.776211 29.776211 0 0 0-7.423545 15.421288c-0.451155-20.507032-0.082028-51.759749-6.439208-59.265322 8.120785 5.413856 16.077513 6.275152 27.889563 6.398194l1.10738-0.123042h345.215377L416.649065 39.45553h137.110016l176.688588 176.360475h-0.082028c14.929119 14.806077 24.567424 24.649453 31.006633 37.281785h319.868686c6.193124-0.123042 12.50929-0.041014 18.579371-0.123043 3.73228 0 7.259489 0 10.4996-0.20507 1.51752-0.123042 2.6249-0.451155 4.060393-0.615211a34.738912 34.738912 0 0 0 6.726306-1.353464c1.10738-0.451155 1.558534-1.189408 2.378816-1.763605 1.599549-1.10738 3.199097-2.214759 3.281125-4.060392 6.439208 16.815766 8.530925 29.161 8.818024 65.581488-0.082028-2.296788-0.779267-4.306477-1.353464-6.480222v-0.123042c-0.328113-1.353464-0.328113-2.82997-0.861296-4.060392a28.873901 28.873901 0 0 0-5.659941-9.146137 24.198298 24.198298 0 0 0-10.540614-6.521236z m18.497343 393.406903z m-7.956729-212.042711z m7.956729-149.86539v-1.804619 1.804619z\" fill=\"currentColor\"/></g><circle cx=\"930\" cy=\"825\" r=\"190\" fill=\"#f59e0b\"/><g transform=\"translate(750,661) scale(14)\"><path d=\"M21.4 5.6a5.6 5.6 0 0 1-7.4 7.4l-6 6a2.2 2.2 0 0 1-3.1-3.1l6-6a5.6 5.6 0 0 1 7.4-7.4l-3.9 3.9 2.1 2.1z\" fill=\"#fff\"/></g></svg>", "docOk": "<svg viewBox=\"0 0 1024 1024\" fill=\"none\"><g transform=\"translate(42,34) scale(0.92)\"><path d=\"M810.666667 938.666667H213.333333a128 128 0 0 1-128-128V128a42.666667 42.666667 0 0 1 42.666667-42.666667h597.333333a42.666667 42.666667 0 0 1 42.666667 42.666667v512h170.666667v170.666667a128 128 0 0 1-128 128z m-42.666667-213.333334v85.333334a42.666667 42.666667 0 0 0 85.333333 0v-85.333334h-85.333333zM256 298.666667v85.333333h341.333333V298.666667H256z m0 170.666666v85.333334h341.333333v-85.333334H256z m0 170.666667v85.333333h213.333333v-85.333333H256z\" fill=\"currentColor\"/></g><circle cx=\"800\" cy=\"800\" r=\"180\" fill=\"#22c55e\"/><path d=\"M722 804l56 58l100-110\" fill=\"none\" stroke=\"#fff\" stroke-width=\"54\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>", "info": "<svg viewBox=\"0 0 24 24\" fill=\"none\"><circle cx=\"12\" cy=\"12\" r=\"8.4\" fill=\"currentColor\" fill-opacity=\".1\" stroke=\"currentColor\" stroke-width=\"1.75\"/><path d=\"M8.8 8.8l6.4 6.4M15.2 8.8l-6.4 6.4\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\"/></svg>"};
+  const FW_MIN = '<svg viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.2"><path d="M2 6h8"/></svg>';
+  const FW_X = '<svg viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.2"><path d="M3 3l6 6M9 3l-6 6"/></svg>';
+  const FW_FOLDER = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 4h5l1.5 1.5h6.5v8h-13z"/></svg>';
+  const FW_REASON = { locked: '文件正被其他程序占用', perm: '没有写入权限', toolong: '路径过长', space: '磁盘空间不足', data: '数据损坏', other: '其他写入错误', notfound: '目标路径不存在' };
+  function fesc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+  function fbase(p){ const s = String(p || ''); const i = Math.max(s.lastIndexOf('\\'), s.lastIndexOf('/')); return i >= 0 ? s.slice(i + 1) : s; }
+  function fnum(b){
+    b = Number(b) || 0;
+    if (b >= 1073741824) return (b / 1073741824).toFixed(1) + ' GB';
+    if (b >= 1048576) return Math.round(b / 1048576) + ' MB';
+    return fmtBytes(b);
+  }
+  function fbtn(fa, label, primary){ return '<button class="btn' + (primary ? ' primary' : '') + '" data-fa="' + fa + '">' + fesc(label) + '</button>'; }
+  function fhead(title, sub, track){ return '<div class="pw-head"><div class="pw-bar"><span class="ph-title">' + fesc(title) + '</span><span class="sub-pct">' + fesc(sub) + '</span><div class="pw-wbtns"><button data-fa="min" title="最小化">' + FW_MIN + '</button><button data-fa="close" title="关闭">' + FW_X + '</button></div></div><div class="pw-track">' + track + '</div></div>'; }
+  function ftrackBlue(p){ return '<i style="width:' + p + '%;background:linear-gradient(90deg,#0a84ff,#4cc2ff)"></i>'; }
+  function ftrackSeg(p, c){ return '<i style="width:' + p + '%;background:' + c + '"></i>'; }
+  function ftop(cls, icon, title, lead){ return '<div class="err-top"><div class="err-ic ' + cls + '">' + icon + '</div><div><div class="err-title">' + title + '</div><div class="err-lead">' + lead + '</div></div></div>'; }
+  function floc(label, path){ return '<div class="loc-line">' + FW_FOLDER + '<span class="loc-k">' + fesc(label) + '</span><code>' + fesc(path || '') + '</code></div>'; }
+  function ffoot(btns){ return '<div class="foot"><div class="acts">' + btns + '</div></div>'; }
+  function pctOf(a, b){ return b > 0 ? Math.max(0, Math.min(100, Math.round(a / b * 100))) : 0; }
+
+  function buildFailHtml(ui){
+    const k = ui.kind || '';
+    const archiveName = fbase(ui.archive || '') || '压缩包';
+    const dest = ui.dest || '';
+    let head = '', icon = '', title = '', lead = '', middle = '', foot = '';
+    if (k === 'space') {
+      const done = Number(ui.done) || 0, total = Number(ui.total) || 0;
+      const need = Number(ui.need) || 0, free = Number(ui.free) || 0, lack = Number(ui.lack) || Math.max(0, need - free);
+      head = fhead('解压 ' + archiveName, done + ' / ' + total + ' 项', ftrackBlue(pctOf(done, total)) + ftrackSeg(2, '#ef5350'));
+      icon = ftop('warn', FW_ICONS.disk, '磁盘空间不足，已停止解压', '已完成的 <b>' + done + ' 个</b>文件保留在原处，未写完的临时文件已删除。');
+      middle = floc('目标位置', dest) +
+        '<div class="simple-card stat-card"><div class="mini-stats"><span>剩余需要<b>' + fnum(need) + '</b></span><span>当前可用<b>' + fnum(free) + '</b></span><span class="bad">还差<b>' + fnum(lack) + '</b></span></div></div>';
+      foot = ffoot(fbtn('close', '关闭') + fbtn('continue_extract', '继续解压', true));
+    } else if (k === 'failures') {
+      const list = Array.isArray(ui.failures) ? ui.failures : [];
+      const n = list.length || Number(ui.failed) || 0;
+      const done = Number(ui.done) || 0, total = Number(ui.total) || 0;
+      const allLocked = list.length > 0 && list.every(f => f.reason === 'locked');
+      if (allLocked) {
+        head = fhead('解压 ' + archiveName, done + ' / ' + total + ' 项', ftrackBlue(pctOf(done, total)) + ftrackSeg(Math.max(2, 100 - pctOf(done, total)), '#f5a623'));
+        icon = ftop('warn', FW_ICONS.books, n + ' 个文件正被占用', '其余 ' + done + ' 个已完成。请关闭占用程序后重试。');
+        const rows = list.map(f => {
+          const proc = f.proc ? f.proc : '占用程序未识别';
+          return '<div class="file-row clean"><span class="fname">' + fesc(fbase(f.path)) + '</span><span class="proc' + (f.proc ? '' : ' unknown') + '">' + fesc(proc) + '</span></div>';
+        }).join('');
+        middle = floc('目标位置', dest) + '<div class="simple-card scroll-list">' + rows + '</div>';
+        foot = ffoot(fbtn('close', '关闭') + fbtn('retry_extract', '重试这 ' + n + ' 项', true));
+      } else {
+        head = fhead('解压 ' + archiveName, done + ' / ' + total + ' 项', ftrackBlue(pctOf(done, total)) + ftrackSeg(Math.max(2, 100 - pctOf(done, total)), '#ef5350'));
+        icon = ftop('danger', FW_ICONS.tri, n + ' 个文件解压失败', '其余 ' + done + ' 个已完成，失败原因如下：');
+        const groups = {};
+        list.forEach(f => { const r = f.reason || 'other'; groups[r] = (groups[r] || 0) + 1; });
+        const rows = Object.keys(groups).map(r => '<div class="grp-row"><i class="grp-dot"></i><span>' + fesc(FW_REASON[r] || '其他错误') + '</span><span class="grp-cnt">' + groups[r] + ' 项</span></div>').join('');
+        middle = floc('目标位置', dest) + '<div class="simple-card scroll-list">' + rows + '</div>';
+        foot = ffoot(fbtn('close', '关闭') + fbtn('retry_extract', '重试失败的 ' + n + ' 项', true));
+      }
+    } else if (k === 'corrupt') {
+      const bad = Number(ui.bad) || 0;
+      const isTest = ui.op === 'test';
+      const ok = Number(ui.ok) || 0;
+      if (isTest) {
+        head = fhead('完整性测试 ' + archiveName, '测试完成', ftrackSeg(100, '#f59e0b'));
+        icon = ftop('warn', FW_ICONS.zipWrench, bad + ' 个文件校验未通过', '其余 ' + ok + ' 个文件完好。可将能读取的文件另存为新包，原文件不变。');
+      } else {
+        const total = ok + bad;
+        head = fhead('解压 ' + archiveName, ok + ' / ' + total + ' 项', ftrackBlue(pctOf(ok, total)) + ftrackSeg(Math.max(2, 100 - pctOf(ok, total)), '#f59e0b'));
+        icon = ftop('warn', FW_ICONS.zipWrench, bad + ' 个文件数据损坏', '其余 ' + ok + ' 个已完成并保留。可将能读取的文件另存为新包，原文件不变。');
+      }
+      middle = floc('原包位置', ui.archive || '');
+      foot = ffoot(fbtn('close', '关闭') + fbtn('repair', '修复并另存…', true));
+    } else if (k === 'test_ok') {
+      const items = Number(ui.items) || 0;
+      head = fhead('完整性测试 ' + archiveName, '测试完成', ftrackSeg(100, '#22c55e'));
+      icon = ftop('ok', FW_ICONS.docOk, '测试通过', '全部 ' + items + ' 个文件完整，未发现损坏。');
+      middle = floc('原包位置', ui.archive || '');
+      foot = ffoot(fbtn('close', '关闭', true));
+    } else { // cancel
+      const isTest = ui.op === 'test';
+      const done = Number(ui.done) || 0, total = Number(ui.total) || 0;
+      if (isTest) {
+        head = fhead('完整性测试 ' + archiveName, '已取消', ftrackSeg(pctOf(done, total) || 100, '#8b93a1'));
+        icon = ftop('info', FW_ICONS.info, '已取消测试', '测试已取消，未写入任何文件。');
+        middle = floc('原包位置', ui.archive || '');
+      } else {
+        head = fhead('解压 ' + archiveName, '已取消', ftrackSeg(Math.max(pctOf(done, total), 2), '#8b93a1'));
+        icon = ftop('info', FW_ICONS.info, '已取消解压', '已完成的 <b>' + done + ' 个</b>文件保留在原处，未写完的临时文件已删除。');
+        middle = floc('目标位置', dest);
+      }
+      foot = ffoot(fbtn('close', '关闭', true));
+    }
+    return '<div class="progwin">' + head + '<div class="pw-body"><div class="fail-panel">' + icon + middle + foot + '</div></div></div>';
+  }
+
+  const RESULT_KINDS = { space: 1, failures: 1, corrupt: 1, test_ok: 1, cancel: 1 };
+  function showResultUi(ui){
+    // 只接管 B 组结果视图；不认识的结构化错误（如建目录失败 noperm / io）回退到旧失败卡片
+    if (!ui || !RESULT_KINDS[ui.kind]) return false;
+    clearTimer();
+    st.active = false; st.done = true; st.fail = ui.kind !== 'test_ok';
+    if (st.raf){ cancelAnimationFrame(st.raf); st.raf = 0; }
+    if (st.paused && invoke){ invoke('pause_compress', { paused: false }).catch(() => {}); }
+    st.paused = false; st.cancelling = false; st.curFile = ''; st.stalled = false;
+    resetPauseState();
+    curUi = ui;
+    el.failRoot.innerHTML = buildFailHtml(ui);
+    document.body.classList.add('fail-mode');
+    scheduleFit();
+    setTimeout(scheduleFit, 60);
+    setTimeout(scheduleFit, 220);
+    return true;
+  }
+
+  function onFailClick(e){
+    const b = e.target.closest('[data-fa]');
+    if (!b) return;
+    const fa = b.dataset.fa;
+    if (fa === 'min'){
+      const tw = window.__TAURI__;
+      if (tw && tw.window){ try { Promise.resolve(tw.window.getCurrentWindow().minimize()).catch(() => {}); } catch (err) {} }
+      return;
+    }
+    if (fa === 'close'){ closeWindow(); return; }
+    if (fa === 'retry_extract' || fa === 'continue_extract' || fa === 'repair'){
+      if (invoke) invoke('ui_action', { action: fa, payload: curUi || {} }).catch(() => {});
+      closeWindow();
+    }
+  }
+
+  if (document.getElementById('pwFail')) document.getElementById('pwFail').addEventListener('click', onFailClick);
+
   function applyResult(r){
     if (!r || typeof r !== 'object') return;
+    const hasUi = !!(r.ui && r.ui.kind);
+    if (hasUi && showResultUi(r.ui)) return;
+    if (hasUi){
+      // 结构化错误但本页不认识（如建目录失败 noperm / io）：撤掉旧结果视图，回退旧失败卡片
+      document.body.classList.remove('fail-mode');
+      el.failRoot.innerHTML = '';
+      curUi = null;
+      st.active = true; st.done = false;
+    }
     if (r.ok) finish(r);
     else failShow(r);
   }
@@ -1135,7 +1354,8 @@
     fitRaf = 0;
     const tw = window.__TAURI__;
     if (!tw || !tw.window) return;
-    const card = el.card;
+    const failMode = document.body.classList.contains('fail-mode');
+    const card = (failMode && el.failRoot && el.failRoot.firstElementChild) ? el.failRoot.firstElementChild : el.card;
     // 先解除上次的高度上限再量真实内容高度：否则内容收缩后量到的只是被限制后的高度，
     // 会出现「限制 → 量到限制值 → 解除限制 → 又限制」的来回抖动
     card.style.maxHeight = 'none';
@@ -1240,7 +1460,7 @@
       const t = e.target;
       if (t && t.closest && t.closest(IGNORE)) return;
       if (hitScrollbar(e.clientX, e.clientY, card)) return;
-      if (t && t.closest && hitScrollbar(e.clientX, e.clientY, t.closest('.files-list'))) return;
+      if (t && t.closest && hitScrollbar(e.clientX, e.clientY, t.closest('.files-list, .scroll-list'))) return;
       stopDrag();
       const d = {
         pointerId: e.pointerId,

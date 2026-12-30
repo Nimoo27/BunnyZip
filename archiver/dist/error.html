@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BunnyZip</title>
+<style>
+
+  @font-face{ font-family:"HarmonyOS Sans SC"; src:url("fonts/HarmonyOS_SansSC_Regular.ttf") format("truetype"); font-weight:400; font-style:normal; }
+  @font-face{ font-family:"HarmonyOS Sans SC"; src:url("fonts/HarmonyOS_SansSC_Medium.ttf") format("truetype"); font-weight:500; font-style:normal; }
+  @font-face{ font-family:"HarmonyOS Sans SC"; src:url("fonts/HarmonyOS_SansSC_Semibold.ttf") format("truetype"); font-weight:600; font-style:normal; }
+  @font-face{ font-family:"HarmonyOS Sans SC"; src:url("fonts/HarmonyOS_SansSC_Bold.ttf") format("truetype"); font-weight:700; font-style:normal; }
+
+  :root{
+    --font:"HarmonyOS Sans SC","Segoe UI Variable Display","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;
+    --accent:#0a84ff;
+    --accent-2:#4cc2ff;
+    --mono:"Cascadia Mono",Consolas,"Courier New",monospace;
+  }
+  html[data-theme="dark"]{
+    --bg:#0b0d12;
+    --stage:radial-gradient(760px 460px at 12% 0%, rgba(58,92,190,.34), transparent 62%), radial-gradient(640px 440px at 88% 100%, rgba(128,74,196,.26), transparent 62%), linear-gradient(160deg,#0c0e13,#131722 55%,#0a0c11);
+    --pop:rgba(14,16,21,.96);
+    --win:rgba(24,27,34,.94);
+    --panel:rgba(255,255,255,.055);
+    --panel-2:rgba(255,255,255,.075);
+    --text:#eceef2;
+    --text-2:#a2a8b2;
+    --text-3:#7d838d;
+    --border:rgba(255,255,255,.075);
+    --sep:rgba(255,255,255,.16);
+    --hover:rgba(255,255,255,.065);
+    --win-border:rgba(255,255,255,.18);
+    --shadow:0 8px 19px rgba(0,0,0,.28), 0 2px 6px rgba(0,0,0,.16);
+    --warn:#ffb020;
+    --warn-bg:rgba(255,176,32,.13);
+    --danger:#ff6b6e;
+    --danger-bg:rgba(255,107,110,.13);
+    --ok:#3ddc84;
+    --track:rgba(255,255,255,.12);
+    --seg-used:rgba(125,131,141,.48);
+  }
+  html[data-theme="light"]{
+    --bg:#eef1f6;
+    --stage:radial-gradient(760px 460px at 12% 0%, rgba(150,182,255,.50), transparent 62%), radial-gradient(640px 440px at 88% 100%, rgba(255,188,220,.44), transparent 62%), linear-gradient(160deg,#e8ecf5,#f5f2f9 55%,#e5eaf2);
+    --pop:rgba(250,251,253,.96);
+    --win:rgba(255,255,255,.93);
+    --panel:rgba(15,23,42,.035);
+    --panel-2:rgba(15,23,42,.048);
+    --text:#15171c;
+    --text-2:#4b5260;
+    --text-3:#6f7784;
+    --border:rgba(0,0,0,.08);
+    --sep:rgba(0,0,0,.14);
+    --hover:rgba(0,0,0,.055);
+    --win-border:rgba(15,23,42,.11);
+    --shadow:0 7px 17px rgba(16,22,32,.12);
+    --accent-2:#0a66c9;
+    --warn:#b26a00;
+    --warn-bg:rgba(245,158,11,.13);
+    --danger:#d92b30;
+    --danger-bg:rgba(217,43,48,.09);
+    --ok:#128a4a;
+    --track:rgba(15,23,42,.10);
+    --seg-used:rgba(111,119,132,.34);
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; padding:0; }
+  body{ background:var(--bg); color:var(--text); font-family:var(--font); font-size:13px; -webkit-font-smoothing:antialiased; padding-bottom:52px; }
+
+  .top{ max-width:1400px; margin:0 auto; padding:28px 32px 18px; display:flex; align-items:flex-end; justify-content:space-between; gap:20px; }
+  .top h1{ margin:0 0 6px; font-size:20px; font-weight:700; letter-spacing:.2px; }
+  .top h1 .v{ font-size:12px; font-weight:600; color:var(--accent-2); margin-left:8px; vertical-align:middle; border:1px solid rgba(10,132,255,.35); background:rgba(10,132,255,.12); padding:2px 8px; border-radius:99px; }
+  .top p{ margin:0; font-size:12.5px; color:var(--text-2); line-height:1.6; }
+  .top p b{ color:var(--text); font-weight:600; }
+  .theme-seg{ display:flex; gap:2px; padding:3px; border-radius:9px; background:var(--panel); border:1px solid var(--border); flex-shrink:0; }
+  .theme-seg button{ font-family:inherit; font-size:12px; color:var(--text-2); background:transparent; border:none; border-radius:7px; padding:6px 14px; cursor:pointer; }
+  .theme-seg button.on{ background:var(--pop); color:var(--text); font-weight:600; box-shadow:0 1px 3px rgba(0,0,0,.18); }
+
+  /* 顶部原则 */
+  .principles{ max-width:1400px; margin:0 auto 8px; padding:0 32px; display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+  .pr{ background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:11px 13px; }
+  .pr b{ display:block; font-size:12.5px; margin-bottom:4px; }
+  .pr span{ font-size:11.5px; color:var(--text-2); line-height:1.55; display:block; }
+
+  /* 分组标题 */
+  .group-head{ max-width:1400px; margin:26px auto 14px; padding:0 32px; display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
+  .group-head h2{ margin:0; font-size:15px; font-weight:700; }
+  .group-head p{ margin:0; font-size:12px; color:var(--text-3); }
+  .group-badge{ font-size:11px; padding:2px 9px; border-radius:99px; font-weight:600; }
+  .gb-modal{ color:var(--accent-2); background:rgba(10,132,255,.13); border:1px solid rgba(10,132,255,.3); }
+  .gb-inline{ color:var(--warn); background:var(--warn-bg); border:1px solid rgba(255,176,32,.3); }
+
+  .grid{ max-width:1400px; margin:0 auto; padding:0 32px; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:26px 22px; align-items:start; }
+  .sample{ display:flex; flex-direction:column; gap:9px; min-width:0; }
+  .cap{ display:flex; align-items:center; gap:8px; padding:0 2px; font-size:12px; color:var(--text-3); flex-wrap:wrap; }
+  .cap .num{ font-family:var(--mono); font-size:10.5px; color:var(--text-2); border:1px solid var(--border); border-radius:5px; padding:1px 5px; background:var(--panel); }
+  .cap b{ font-size:12.5px; font-weight:600; color:var(--text); }
+  .cap .tag{ margin-left:auto; font-size:11px; color:var(--text-2); background:var(--panel); border:1px solid var(--border); border-radius:99px; padding:2px 9px; }
+  .stage{ border-radius:13px; border:1px solid var(--border); background:var(--stage); padding:26px 20px; display:flex; align-items:center; justify-content:center; min-height:250px; box-shadow:inset 0 1px 0 rgba(255,255,255,.04); }
+  .stage.slim{ min-height:170px; }
+  .stage.col{ flex-direction:column; gap:14px; }
+  .note{ font-size:11.5px; color:var(--text-3); line-height:1.62; padding:0 2px; }
+  .note b{ color:var(--text-2); font-weight:600; }
+  .p2{ font-size:10.5px; color:var(--warn); border:1px solid rgba(255,176,32,.35); background:var(--warn-bg); padding:1px 6px; border-radius:5px; font-weight:600; }
+
+  /* 独立弹窗 */
+  .dialog{ position:relative; width:min(530px, 100%); background:var(--pop); -webkit-backdrop-filter:blur(22px) saturate(140%); backdrop-filter:blur(22px) saturate(140%); border:1px solid var(--win-border); border-radius:10px; box-shadow:var(--shadow); padding:16px 17px 14px; }
+  .dlg-close{ position:absolute; top:9px; right:9px; width:30px; height:30px; border:none; background:transparent; color:var(--text-2); border-radius:8px; display:grid; place-items:center; cursor:pointer; }
+  .dlg-close:hover{ background:var(--hover); color:var(--text); }
+  .dlg-close svg{ width:13px; height:13px; }
+
+  /* 进度窗（内嵌失败页容器） */
+  .progwin{ position:relative; width:min(600px, 100%); background:var(--win); -webkit-backdrop-filter:blur(22px) saturate(140%); backdrop-filter:blur(22px) saturate(140%); border:1px solid var(--win-border); border-radius:10px; box-shadow:var(--shadow); overflow:hidden; }
+  .pw-bar{ display:flex; align-items:center; gap:8px; padding:11px 14px 9px; font-size:12.5px; color:var(--text); font-weight:600; }
+  .pw-bar .sub-pct{ margin-left:auto; font-size:12px; color:var(--text-2); font-weight:500; font-variant-numeric:tabular-nums; margin-right:8px; }
+  .pw-wbtns{ display:flex; gap:2px; }
+  .pw-wbtns i{ width:24px; height:20px; border-radius:5px; display:grid; place-items:center; color:var(--text-2); font-style:normal; }
+  .pw-wbtns svg{ width:11px; height:11px; }
+  .pw-track{ height:5px; margin:0 14px; border-radius:99px; background:var(--track); display:flex; overflow:hidden; }
+  .pw-track i{ display:block; height:100%; }
+  .pw-sub{ padding:7px 14px 0; font-size:11px; color:var(--text-3); display:flex; justify-content:space-between; }
+  .pw-body{ padding:12px 14px 13px; }
+  .fail-panel{ background:var(--panel); border:1px solid var(--border); border-left:3px solid var(--danger); border-radius:8px; padding:12px 12px 11px; }
+  .fail-panel.warnline{ border-left-color:var(--warn); }
+  .fail-panel.repairline{ border-left-color:var(--accent); }
+
+  .err-top{ display:flex; gap:11px; align-items:flex-start; padding-right:24px; margin-bottom:11px; }
+  .progwin .err-top{ padding-right:0; }
+  .err-ic{ width:36px; height:36px; flex-shrink:0; border-radius:10px; display:grid; place-items:center; }
+  .err-ic svg{ width:19px; height:19px; }
+  .err-ic.warn{ background:var(--warn-bg); color:var(--warn); }
+  .err-ic.danger{ background:var(--danger-bg); color:var(--danger); }
+  .err-ic.info{ background:rgba(10,132,255,.14); color:var(--accent-2); }
+  html[data-theme="light"] .err-ic.info{ color:#0a6edc; }
+  .err-title{ font-size:14.5px; font-weight:700; margin:1px 0 4px; }
+  .err-lead{ font-size:12.5px; color:var(--text-2); line-height:1.6; }
+  .err-lead b{ color:var(--text); font-weight:600; }
+  .err-lead code{ font-family:var(--mono); font-size:11.5px; color:var(--text); background:var(--panel-2); border:1px solid var(--border); border-radius:5px; padding:1px 5px; word-break:break-all; }
+
+  .card{ background:var(--panel-2); border:1px solid var(--border); border-radius:8px; padding:10px 11px; margin-bottom:9px; }
+  .fail-panel .card{ background:var(--panel-2); }
+
+  /* 两段空间条（已用 + 可用 = 总量） */
+  .spacebar{ display:flex; gap:2px; height:8px; border-radius:99px; background:var(--track); overflow:hidden; margin-bottom:8px; }
+  .spacebar i{ display:block; height:100%; }
+  .seg-used{ background:var(--seg-used); }
+  .seg-free{ background:linear-gradient(90deg,#0a84ff,#4cc2ff); }
+  .legend{ display:flex; flex-wrap:wrap; gap:5px 16px; font-size:11px; color:var(--text-2); margin-bottom:9px; }
+  .legend span{ display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+  .legend i{ width:7px; height:7px; border-radius:99px; }
+  .dot-used{ background:var(--seg-used); }
+  .dot-free{ background:#2f9dff; }
+  .stats{ display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; padding-top:9px; border-top:1px solid var(--border); }
+  .stats.two{ grid-template-columns:repeat(2, 1fr); }
+  .stats div{ display:flex; flex-direction:column; gap:2px; }
+  .stats span{ font-size:11px; color:var(--text-3); }
+  .stats b{ font-size:14px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .stats .bad b{ color:var(--danger); }
+
+  .file-row{ display:flex; align-items:center; gap:9px; padding:5px 0; min-width:0; }
+  .file-row + .file-row{ border-top:1px solid var(--border); }
+  .ftype{ width:27px; height:27px; flex-shrink:0; border-radius:7px; display:grid; place-items:center; font-size:9.5px; font-weight:700; }
+  .ftype.psd{ background:rgba(49,130,246,.18); color:#4c9dff; }
+  .ftype.xls{ background:rgba(33,180,115,.18); color:#2cba7f; }
+  .ftype.doc{ background:rgba(66,133,244,.18); color:#4f97f5; }
+  html[data-theme="light"] .ftype.psd{ color:#1f6fd6; }
+  html[data-theme="light"] .ftype.xls{ color:#128a55; }
+  html[data-theme="light"] .ftype.doc{ color:#2563c4; }
+  .fname{ flex:1; min-width:0; font-size:12.5px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .proc{ flex-shrink:0; font-size:11px; color:var(--text-2); background:var(--panel); border:1px solid var(--border); border-radius:99px; padding:2px 8px; white-space:nowrap; }
+  .proc.unknown{ color:var(--text-3); border-style:dashed; }
+  .more-line{ margin-top:7px; padding-top:7px; border-top:1px solid var(--border); font-size:11.5px; color:var(--text-3); display:flex; align-items:center; gap:6px; }
+
+  .path-row{ display:flex; align-items:center; gap:9px; min-width:0; }
+  .path-row svg{ width:16px; height:16px; flex-shrink:0; color:var(--text-2); }
+  .path-row code{ flex:1; min-width:0; font-family:var(--mono); font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .badge{ flex-shrink:0; font-size:11px; color:var(--warn); background:var(--warn-bg); border-radius:99px; padding:2.5px 8px; }
+
+  .repair{ display:flex; gap:10px; align-items:flex-start; }
+  .repair-ic{ width:30px; height:30px; flex-shrink:0; border-radius:8px; display:grid; place-items:center; background:rgba(10,132,255,.14); color:var(--accent-2); }
+  html[data-theme="light"] .repair-ic{ color:#0a6edc; }
+  .repair-ic svg{ width:16px; height:16px; }
+  .repair-t{ font-size:12.5px; font-weight:600; margin-bottom:2px; }
+  .repair-d{ font-size:11.5px; color:var(--text-2); line-height:1.58; }
+
+  /* 原因列表 / 分组 */
+  .cause{ display:flex; align-items:flex-start; gap:8px; padding:5px 0; font-size:12px; color:var(--text-2); line-height:1.5; }
+  .cause i{ width:5px; height:5px; border-radius:99px; background:var(--text-3); margin-top:7px; flex-shrink:0; }
+  .grp-row{ display:flex; align-items:center; gap:9px; padding:7px 0; font-size:12.5px; }
+  .grp-row + .grp-row{ border-top:1px solid var(--border); }
+  .grp-dot{ width:7px; height:7px; border-radius:99px; background:var(--danger); flex-shrink:0; }
+  .grp-cnt{ margin-left:auto; font-size:11.5px; color:var(--text-2); font-variant-numeric:tabular-nums; flex-shrink:0; }
+
+  .tech{ display:flex; align-items:center; gap:6px; padding-top:8px; border-top:1px solid var(--border); font-size:11.5px; color:var(--text-3); cursor:pointer; user-select:none; }
+  .tech:hover{ color:var(--text-2); }
+  .tech svg{ width:12px; height:12px; transition:transform .15s; }
+  .tech.open svg{ transform:rotate(90deg); }
+  .tech code{ font-family:var(--mono); font-size:11px; margin-left:auto; color:var(--text-3); }
+  .tech-pre{ display:none; margin-top:8px; font-family:var(--mono); font-size:11px; line-height:1.6; color:var(--text-2); background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:8px 10px; white-space:pre-wrap; word-break:break-all; }
+  .tech-pre.show{ display:block; }
+
+  .hint{ display:flex; align-items:flex-start; gap:6px; margin:0 1px 13px; font-size:11.5px; color:var(--text-3); line-height:1.58; }
+  .hint svg{ width:13px; height:13px; flex-shrink:0; margin-top:1.5px; }
+  .hint.ok-hint{ color:var(--text-2); }
+  .risk{ display:flex; align-items:flex-start; gap:7px; background:var(--warn-bg); color:var(--warn); border:1px solid rgba(255,176,32,.26); border-radius:8px; padding:8px 10px; font-size:11.5px; line-height:1.55; margin-bottom:12px; }
+  html[data-theme="light"] .risk{ color:#8a5200; }
+  .risk svg{ width:14px; height:14px; flex-shrink:0; margin-top:1px; }
+
+  .foot{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:2px; }
+  .acts{ display:flex; align-items:center; gap:7px; margin-left:auto; flex-wrap:nowrap; }
+  .link{ display:inline-flex; align-items:center; gap:5px; font-family:inherit; font-size:11.5px; color:var(--text-2); background:transparent; border:none; padding:5px 6px; margin-left:-6px; border-radius:6px; cursor:pointer; white-space:nowrap; }
+  .link svg{ width:13px; height:13px; }
+  .link:hover{ background:var(--hover); color:var(--text); }
+  .btn{ height:30px; padding:0 12px; border-radius:7px; border:1px solid var(--border); background:transparent; color:var(--text); font-family:inherit; font-size:12.5px; cursor:pointer; white-space:nowrap; }
+  .btn:hover{ background:var(--hover); border-color:var(--sep); }
+  html[data-theme="light"] .btn:not(.primary){ border-color:rgba(15,23,42,.20); background:#fff; box-shadow:0 1px 2px rgba(15,23,42,.06); }
+  html[data-theme="light"] .btn:not(.primary):hover{ background:#edf0f5; }
+  .btn.primary{ border:none; background:var(--accent); color:#fff; font-weight:600; box-shadow:0 3px 10px rgba(10,132,255,.30); }
+  .btn.primary:hover{ background:#2a92ff; }
+
+  /* toast 与排除清单 */
+  .toast{ display:flex; align-items:center; gap:9px; width:min(480px,100%); background:var(--pop); border:1px solid var(--win-border); border-radius:9px; box-shadow:var(--shadow); padding:9px 10px 9px 12px; font-size:12.5px; }
+  .toast svg{ width:15px; height:15px; color:var(--danger); flex-shrink:0; }
+  .toast span{ flex:1; min-width:0; }
+  .toast .t-act{ font-family:inherit; font-size:12px; color:var(--accent-2); background:rgba(10,132,255,.12); border:none; border-radius:6px; padding:4px 10px; cursor:pointer; font-weight:600; }
+  html[data-theme="light"] .toast .t-act{ color:#0a6edc; }
+  .toast .t-x{ width:24px; height:24px; display:grid; place-items:center; background:transparent; border:none; color:var(--text-3); border-radius:6px; cursor:pointer; }
+  .toast .t-x svg{ width:11px; height:11px; color:var(--text-3); }
+
+  .exclude{ width:min(480px,100%); background:var(--pop); border:1px dashed var(--sep); border-radius:10px; padding:11px 13px; font-size:12px; color:var(--text-2); }
+  .exclude b{ color:var(--text); font-size:12.5px; display:block; margin-bottom:7px; }
+  .ex-row{ display:flex; justify-content:space-between; gap:10px; padding:3.5px 0; font-size:11.5px; }
+  .ex-row span:last-child{ color:var(--text-3); flex-shrink:0; }
+
+  /* 速查表 */
+  .table-wrap{ max-width:1400px; margin:26px auto 0; padding:0 32px; }
+  table{ width:100%; border-collapse:collapse; font-size:12px; background:var(--panel); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+  th,td{ text-align:left; padding:9px 12px; border-bottom:1px solid var(--border); vertical-align:top; line-height:1.5; }
+  th{ font-size:11.5px; color:var(--text-2); font-weight:600; background:var(--panel-2); }
+  tr:last-child td{ border-bottom:none; }
+  td b{ font-weight:600; }
+  .td-tag{ font-size:11px; color:var(--accent-2); white-space:nowrap; }
+  .td-2{ font-size:11px; color:var(--warn); white-space:nowrap; }
+
+  /* ---------- 真实桌面壁纸 + 系统亚克力磨砂模拟 ---------- */
+  html.wall-on body{
+    background:#071019 url("wallpaper.jpg") center/cover fixed no-repeat;
+  }
+  html.wall-on .top, html.wall-on .principles, html.wall-on .group-head, html.wall-on .note, html.wall-on .table-wrap{ }
+  html.wall-on .top h1, html.wall-on .top p b{ text-shadow:0 1px 8px rgba(0,0,0,.6); }
+  html.wall-on .top h1{ color:#fff; }
+  html.wall-on .top p{ color:rgba(235,240,248,.85); text-shadow:0 1px 6px rgba(0,0,0,.6); }
+  html.wall-on .principles .pr, html.wall-on .table-wrap table{
+    background:rgba(14,18,26,.78); backdrop-filter:blur(24px); -webkit-backdrop-filter:blur(24px);
+    border-color:rgba(255,255,255,.12);
+  }
+  html.wall-on .principles .pr b, html.wall-on .table-wrap td{ color:#eceef2; }
+  html.wall-on .principles .pr span, html.wall-on .table-wrap th, html.wall-on .table-wrap td b{ color:#c5cbd6; }
+  html.wall-on .table-wrap th{ background:rgba(255,255,255,.08); }
+  html.wall-on .group-head h2{ color:#fff; text-shadow:0 1px 8px rgba(0,0,0,.65); }
+  html.wall-on .group-head p{ color:rgba(220,228,240,.85); text-shadow:0 1px 6px rgba(0,0,0,.6); }
+
+  /* 每个 stage 是桌面壁纸的不同取景区域，窗口浮在壁纸上 */
+  html.wall-on .stage{
+    background-image:url("wallpaper.jpg");
+    background-size:cover;
+    background-repeat:no-repeat;
+    border-color:rgba(255,255,255,.18);
+    padding:30px 22px;
+  }
+  .wall-pos-0{ background-position:18% 22% !important; }
+  .wall-pos-1{ background-position:52% 38% !important; }
+  .wall-pos-2{ background-position:78% 18% !important; }
+  .wall-pos-3{ background-position:30% 78% !important; }
+  .wall-pos-4{ background-position:62% 82% !important; }
+  .wall-pos-5{ background-position:88% 62% !important; }
+  .wall-pos-6{ background-position:44% 12% !important; }
+  .wall-pos-7{ background-position:12% 55% !important; }
+  .wall-pos-8{ background-position:95% 88% !important; }
+
+  /* 亚克力质感：重模糊 + 半透明底色（深色 tint / 浅色 tint） */
+  html.wall-on .dialog,
+  html.wall-on .progwin,
+  html.wall-on .toast,
+  html.wall-on .exclude{
+    background:rgba(22,26,36,.50) !important;
+    -webkit-backdrop-filter:blur(20px) saturate(155%);
+    backdrop-filter:blur(20px) saturate(155%);
+    border-color:rgba(255,255,255,.22);
+    box-shadow:0 14px 38px rgba(0,0,0,.42), 0 2px 8px rgba(0,0,0,.24);
+  }
+  html.wall-on .progwin{ background:rgba(26,30,42,.54) !important; }
+  html.wall-on .fail-panel{ background:rgba(255,255,255,.045); border-color:rgba(255,255,255,.09); }
+  html.wall-on .card{ background:rgba(255,255,255,.065); border-color:rgba(255,255,255,.08); }
+  html.wall-on .dialog .btn:not(.primary){ background:rgba(255,255,255,.06); border-color:rgba(255,255,255,.14); color:#eceef2; }
+  html.wall-on .dialog .btn:not(.primary):hover{ background:rgba(255,255,255,.12); }
+  html.wall-on .progwin .btn:not(.primary){ background:rgba(255,255,255,.06); border-color:rgba(255,255,255,.14); color:#eceef2; }
+  html.wall-on .dialog, html.wall-on .progwin{ color:#eceef2; }
+  html.wall-on .err-title, html.wall-on .stats b, html.wall-on .fname, html.wall-on .repair-t{ color:#f4f6fa; }
+  html.wall-on .err-lead, html.wall-on .repair-d, html.wall-on .legend, html.wall-on .btn{ color:#c7ceda; }
+  html.wall-on .err-lead b, html.wall-on .hint.ok-hint b{ color:#f4f6fa; }
+  html.wall-on .hint{ color:#a7b0be; }
+
+  /* 浅色主题下亚克力：浅白 tint 半透明 */
+  html.wall-on[data-theme="light"] .dialog,
+  html.wall-on[data-theme="light"] .progwin,
+  html.wall-on[data-theme="light"] .toast,
+  html.wall-on[data-theme="light"] .exclude{
+    background:rgba(248,250,253,.62) !important;
+    border-color:rgba(255,255,255,.65);
+  }
+  html.wall-on[data-theme="light"] .progwin{ background:rgba(246,248,252,.66) !important; }
+  html.wall-on[data-theme="light"] .fail-panel{ background:rgba(255,255,255,.30); border-color:rgba(15,23,42,.07); }
+  html.wall-on[data-theme="light"] .card{ background:rgba(255,255,255,.32); border-color:rgba(15,23,42,.07); }
+  html.wall-on[data-theme="light"] .dialog .btn:not(.primary),
+  html.wall-on[data-theme="light"] .progwin .btn:not(.primary){ background:rgba(255,255,255,.55); border-color:rgba(15,23,42,.16); color:#15171c; }
+  html.wall-on[data-theme="light"] .dialog, html.wall-on[data-theme="light"] .progwin{ color:#15171c; }
+  html.wall-on[data-theme="light"] .err-title, html.wall-on[data-theme="light"] .stats b, html.wall-on[data-theme="light"] .fname, html.wall-on[data-theme="light"] .repair-t{ color:#15171c; }
+  html.wall-on[data-theme="light"] .err-lead, html.wall-on[data-theme="light"] .repair-d, html.wall-on[data-theme="light"] .legend{ color:#3f4654; }
+  html.wall-on[data-theme="light"] .hint{ color:#4d5563; }
+  html.wall-on .cap{ background:rgba(10,14,22,.55); backdrop-filter:blur(8px); border-radius:7px; padding:4px 8px; width:fit-content; }
+  html.wall-on .cap b{ color:#f2f5fa; }
+  html.wall-on .cap .num{ color:#dbe2ee; border-color:rgba(255,255,255,.25); background:rgba(255,255,255,.1); }
+  html.wall-on .cap .tag{ color:#dbe2ee; border-color:rgba(255,255,255,.2); background:rgba(255,255,255,.1); }
+  html.wall-on .note{ color:#d5dce8; background:rgba(10,14,22,.62); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); border-radius:8px; padding:8px 11px; border:1px solid rgba(255,255,255,.10); }
+  html.wall-on .note b{ color:#fff; }
+  html.wall-on .p2{ text-shadow:none; }
+
+
+  html.wall-on[data-theme="light"] .note{ background:rgba(255,255,255,.78); color:#2b323e; border-color:rgba(15,23,42,.08); }
+  html.wall-on[data-theme="light"] .note b{ color:#11151c; }
+
+
+  /* 图标去边框/去底框色块：只保留图标线条本身 */
+  .err-ic{ width:26px !important; height:30px !important; background:transparent !important; border-radius:0 !important; margin-top:1px; }
+  .err-ic svg{ width:22px !important; height:22px !important; }
+  .repair-ic{ width:22px !important; height:24px !important; background:transparent !important; border-radius:0 !important; }
+  .repair-ic svg{ width:19px !important; height:19px !important; }
+
+
+  html.wall-on[data-theme="light"] .pw-sub{ color:#4b5260; }
+  html.wall-on[data-theme="light"] .legend span{ color:#4b5260 !important; }
+  html.wall-on[data-theme="light"] .more-line span{ color:#8a5200 !important; }
+  html.wall-on .pw-sub{ color:#b0b8c6; }
+
+  /* 支持 CSS 变量调节磨砂底浓度（抗纯白/纯色壁纸测试） */
+  html.wall-on .dialog, html.wall-on .toast, html.wall-on .exclude{
+    background:rgba(22,26,36,var(--wa-dark,.72)) !important;
+  }
+  html.wall-on .progwin{ background:rgba(26,30,42,var(--wa-dark-prog,.74)) !important; }
+  html.wall-on[data-theme="light"] .dialog, html.wall-on[data-theme="light"] .toast, html.wall-on[data-theme="light"] .exclude{
+    background:rgba(248,250,253,var(--wa-light,.62)) !important;
+  }
+  html.wall-on[data-theme="light"] .progwin{ background:rgba(246,248,252,var(--wa-light-prog,.66)) !important; }
+
+  /* 浅色壁纸模式文字兜底：所有弹窗内文字一律深色，杜绝白字漏网 */
+  html.wall-on[data-theme="light"] .dialog,
+  html.wall-on[data-theme="light"] .progwin{ color:#15171c !important; }
+  html.wall-on[data-theme="light"] .dialog .err-title,
+  html.wall-on[data-theme="light"] .progwin .err-title,
+  html.wall-on[data-theme="light"] .stats b,
+  html.wall-on[data-theme="light"] .fname,
+  html.wall-on[data-theme="light"] .repair-t,
+  html.wall-on[data-theme="light"] .err-lead b,
+  html.wall-on[data-theme="light"] .hint.ok-hint b,
+  html.wall-on[data-theme="light"] .hint.ok-hint,
+  html.wall-on[data-theme="light"] .pw-bar,
+  html.wall-on[data-theme="light"] .err-lead code{ color:#11141a !important; }
+  html.wall-on[data-theme="light"] .dialog .err-lead,
+  html.wall-on[data-theme="light"] .progwin .err-lead,
+  html.wall-on[data-theme="light"] .repair-d,
+  html.wall-on[data-theme="light"] .cause,
+  html.wall-on[data-theme="light"] .legend,
+  html.wall-on[data-theme="light"] .legend span,
+  html.wall-on[data-theme="light"] .hint,
+  html.wall-on[data-theme="light"] .pw-sub,
+  html.wall-on[data-theme="light"] .stats span,
+  html.wall-on[data-theme="light"] .tech,
+  html.wall-on[data-theme="light"] .tech code,
+  html.wall-on[data-theme="light"] .grp-cnt,
+  html.wall-on[data-theme="light"] .link,
+  html.wall-on[data-theme="light"] .sub-pct{ color:#333a46 !important; }
+  html.wall-on[data-theme="light"] .dlg-close,
+  html.wall-on[data-theme="light"] .pw-wbtns i{ color:#4b5260 !important; }
+  html.wall-on .btn.primary{ color:#ffffff !important; }
+  html.wall-on[data-theme="light"] .more-line{ color:#8a5200 !important; }
+  /* 浅色磨砂在白壁纸上加外轮廓细线，防窗口边界融进白色 */
+  html.wall-on[data-theme="light"] .dialog,
+  html.wall-on[data-theme="light"] .progwin{
+    box-shadow:0 0 0 1px rgba(15,23,42,.12), 0 12px 32px rgba(15,23,42,.16), 0 2px 6px rgba(15,23,42,.08) !important;
+  }
+
+  /* 纯白 / 纯黑壁纸测试模式 */
+  html.bg-white body{ background:#ffffff !important; }
+  html.bg-white .stage{ background-image:none !important; background:#ffffff !important; }
+  html.bg-white .top h1, html.bg-white .group-head h2{ color:#15171c !important; text-shadow:none !important; }
+  html.bg-white .top p, html.bg-white .group-head p{ color:#3f4654 !important; text-shadow:none !important; }
+  html.bg-black body{ background:#000000 !important; }
+  html.bg-black .stage{ background-image:none !important; background:#000000 !important; }
+  html.bg-black .top h1, html.bg-black .group-head h2{ color:#f3f4f6 !important; text-shadow:none !important; }
+  html.bg-black .top p, html.bg-black .group-head p{ color:#b7bec9 !important; text-shadow:none !important; }
+
+  /* 深色壁纸模式次级小字兜底（防背景提亮后灰字看不清） */
+  html.wall-on .stats span,
+  html.wall-on .tech,
+  html.wall-on .tech code,
+  html.wall-on .grp-cnt{ color:#b8c0cc !important; }
+
+
+  .finfo{ display:flex; align-items:center; gap:18px; font-size:12px; color:var(--text-2); flex-wrap:wrap; }
+  .finfo b{ color:var(--text); font-weight:600; margin-left:4px; }
+  html.wall-on .finfo b{ color:#f4f6fa; }
+  html.wall-on[data-theme="light"] .finfo b{ color:#11141a !important; }
+  .tech-copy{ margin-top:8px; padding-top:6px; border-top:1px dashed rgba(128,140,160,.22); display:flex; justify-content:flex-end; }
+  .tech-copy .link{ margin-left:0; padding:3px 8px; font-size:11.5px; }
+  /* B1 等无左侧链接时 .foot 内 .acts 自动右对齐（margin-left:auto 已有），左右留白保持与卡片一致 */
+
+  .finfo{ display:flex; align-items:center; gap:18px; font-size:12px; color:var(--text-2); flex-wrap:wrap; }
+  .finfo b{ color:var(--text); font-weight:600; margin-left:4px; }
+  html.wall-on .finfo b{ color:#f4f6fa; }
+  html.wall-on[data-theme="light"] .finfo b{ color:#11141a !important; }
+  .tech-copy{ margin-top:8px; padding-top:6px; border-top:1px dashed rgba(128,140,160,.22); display:flex; justify-content:flex-end; }
+  .tech-copy .link{ margin-left:0; padding:3px 8px; font-size:11.5px; }
+  /* B1 等无左侧链接时 .foot 内 .acts 自动右对齐（margin-left:auto 已有），左右留白保持与卡片一致 */
+
+  .finfo{ display:flex; align-items:center; gap:18px; font-size:12px; color:var(--text-2); flex-wrap:wrap; }
+  .finfo b{ color:var(--text); font-weight:600; margin-left:4px; }
+  html.wall-on .finfo b{ color:#f4f6fa; }
+  html.wall-on[data-theme="light"] .finfo b{ color:#11141a !important; }
+  .tech-copy{ margin-top:8px; padding-top:6px; border-top:1px dashed rgba(128,140,160,.22); display:flex; justify-content:flex-end; }
+  .tech-copy .link{ margin-left:0; padding:3px 8px; font-size:11.5px; }
+  /* B1 等无左侧链接时 .foot 内 .acts 自动右对齐（margin-left:auto 已有），左右留白保持与卡片一致 */
+
+  html.wall-on[data-theme="light"] .err-ic.warn{ color:#b45309 !important; }
+  html.wall-on[data-theme="light"] .err-ic.danger{ color:#d62b2b !important; }
+  html.wall-on[data-theme="light"] .err-ic.info{ color:#0a6edc !important; }
+
+  .dmg-row{ display:flex; align-items:center; justify-content:space-between; gap:12px; padding:4px 0; font-size:12px; border-bottom:1px solid var(--border); }
+  .dmg-row:last-child{ border-bottom:none; }
+  .dmg-row .dmg-why{ font-size:11px; color:var(--danger); flex-shrink:0; }
+
+  /* v4 精简版补充样式 */
+  .bar-slim{ height:6px; border-radius:99px; overflow:hidden; display:flex; background:rgba(128,140,160,.22); margin:14px 0 8px; }
+  .bar-slim .u{ background:var(--warn); }
+  .mini-stats{ display:flex; gap:18px; font-size:12px; color:var(--text-2); margin-bottom:4px; }
+  .mini-stats b{ color:var(--text); font-weight:600; margin-left:4px; }
+  .mini-stats .bad b{ color:var(--danger); }
+  .path-box{ margin-top:12px; padding:9px 11px; border-radius:8px; background:var(--card-bg, rgba(128,140,160,.09)); border:1px solid var(--border); font-family:Consolas,"Microsoft YaHei",monospace; font-size:12px; color:var(--text); word-break:break-all; }
+  .fmeta{ margin-top:10px; font-size:12px; color:var(--text-3); }
+  .fmeta b{ color:var(--text-2); font-weight:500; }
+  .plain-warn{ margin-top:10px; font-size:11.5px; color:var(--warn); line-height:1.5; }
+  .file-row.clean{ padding:7px 2px; border-bottom:1px solid var(--border); background:transparent !important; }
+  .file-row.clean:last-child{ border-bottom:none; }
+  .file-row.clean .fname{ font-size:12.5px; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .file-row.clean .proc{ font-size:11.5px; color:var(--text-2); background:none; border:none; border-radius:0; padding:0; flex-shrink:0; }
+  .file-row.clean .proc.unknown{ color:var(--text-3); border:none; }
+  .simple-card{ margin-top:12px; padding:6px 11px; border-radius:8px; background:var(--card-bg, rgba(128,140,160,.09)); border:1px solid var(--border); }
+  html.wall-on .path-box, html.wall-on .simple-card{ background:rgba(255,255,255,.05); border-color:rgba(255,255,255,.10); }
+  html.wall-on[data-theme="light"] .path-box, html.wall-on[data-theme="light"] .simple-card{ background:rgba(255,255,255,.55); border-color:rgba(20,30,50,.10); }
+  .foot{ margin-top:14px; }
+  .footer-impl{ max-width:1400px; margin:10px auto 36px; padding:0 32px; font-size:11.5px; color:var(--text-3); line-height:1.7; }
+  html.wall-on .footer-impl{ color:rgba(225,232,242,.85); text-shadow:0 1px 6px rgba(0,0,0,.55); }
+  html.wall-on.bg-white .footer-impl{ color:#3f4654; text-shadow:none; }
+  .loc-line{ display:flex; align-items:center; gap:6px; margin-top:10px; font-size:12px; line-height:1.45; color:var(--text-2); }
+  .loc-line svg{ width:13px; height:13px; flex-shrink:0; color:var(--text-3); }
+  .loc-line .loc-k{ color:var(--text-3); flex-shrink:0; margin-right:2px; }
+  .loc-line code{ font-family:Consolas,"Microsoft YaHei",monospace; font-size:12px; color:var(--text); background:none; padding:0; word-break:break-all; user-select:all; }
+  html.wall-on[data-theme="light"] .plain-warn{ color:#8f4d00 !important; }
+  html:not(.wall-on)[data-theme="light"] .plain-warn{ color:#9a5200; }
+
+  /* ===== v4 层次感重构：三段式（头部带 / 内容层 / 通栏底部操作栏），无左边框色条、无卡中卡 ===== */
+  .progwin .pw-head{ padding:11px 16px 13px; }
+  .progwin .pw-head .pw-bar{ padding:0 0 10px; }
+  .progwin .pw-head .pw-track{ margin:0; }
+  .progwin .pw-body{ padding:14px 16px 14px; }
+
+  .fail-panel,
+  .fail-panel.warnline,
+  .fail-panel.repairline,
+  html.wall-on .fail-panel{
+    background:transparent !important;
+    border:none !important;
+    border-left:none !important;
+    border-radius:0 !important;
+    padding:0 !important;
+  }
+
+  /* 底部通栏操作栏（B 组挂在 pw-body 底部向外拉通） */
+  .progwin .pw-body > .fail-panel > .foot{
+    margin:15px -16px -14px;
+    padding:10px 16px;
+    border-top:1px solid rgba(255,255,255,.09);
+    display:flex;
+  }
+  /* A 组独立弹窗：底部通栏 */
+  .dialog{ padding:18px 18px 0 !important; }
+  .dialog > .foot{
+    margin:16px -18px 0;
+    padding:10px 18px;
+    border-top:1px solid rgba(255,255,255,.09);
+    display:flex;
+  }
+
+  /* A 组路径条（信息第二层） */
+  .dialog .loc-line{
+    margin-top:12px;
+    padding:6px 9px;
+    border-radius:7px;
+    border:1px solid rgba(255,255,255,.09);
+    background:rgba(255,255,255,.05);
+  }
+  .dialog .loc-line code{ color:inherit; }
+  .dialog .loc-line code{ color:var(--text) !important; }
+  .dialog .fmeta{ margin-top:8px; padding-left:1px; }
+
+  /* B 组路径行：干净行，不套框 */
+  .progwin .loc-line{ margin-top:0; margin-bottom:10px; }
+  .progwin .loc-line code{ color:var(--text) !important; }
+
+  /* 列表 / 数据卡（第二层信息面） */
+  .simple-card, html.wall-on .simple-card{
+    background:rgba(255,255,255,.055) !important;
+    border:1px solid rgba(255,255,255,.10) !important;
+    border-radius:8px;
+    padding:5px 12px;
+    margin-top:10px;
+  }
+  .simple-card .grp-row{ padding:6px 0; }
+  .progwin .plain-warn{ margin-top:10px; }
+  .stat-card{ margin-top:10px !important; }
+  .stat-card .bar-slim{ margin:4px 0 9px; }
+
+  /* 标题与正文层级对比 */
+  .err-top{ margin-bottom:12px; gap:11px; }
+  .progwin .err-top{ margin-bottom:12px; }
+  .err-ic{ width:26px !important; height:26px !important; margin-top:0 !important; }
+  .err-ic svg{ width:23px !important; height:23px !important; }
+  .err-title{ font-size:15px; font-weight:700; margin:0 0 5px; letter-spacing:.1px; }
+  .err-lead{ font-size:12.5px; line-height:1.6; }
+
+  /* 深色主题（壁纸与非壁纸通用） */
+  html[data-theme="dark"] .progwin .pw-head{
+    background:rgba(255,255,255,.03);
+    border-bottom:1px solid rgba(255,255,255,.09);
+  }
+  html[data-theme="dark"] .progwin .pw-body > .fail-panel > .foot,
+  html[data-theme="dark"] .dialog > .foot{
+    background:rgba(8,11,18,.26);
+    border-top-color:rgba(255,255,255,.10);
+  }
+
+  /* 浅色主题（壁纸与非壁纸通用） */
+  html[data-theme="light"] .progwin .pw-head{
+    background:rgba(255,255,255,.32);
+    border-bottom:1px solid rgba(15,23,42,.09);
+  }
+  html[data-theme="light"] .progwin .pw-body > .fail-panel > .foot,
+  html[data-theme="light"] .dialog > .foot{
+    background:rgba(255,255,255,.46);
+    border-top-color:rgba(15,23,42,.10);
+  }
+  html[data-theme="light"] .dialog .loc-line{
+    background:rgba(255,255,255,.62);
+    border-color:rgba(15,23,42,.09);
+  }
+  html[data-theme="light"] .simple-card,
+  html[data-theme="light"].wall-on .simple-card{
+    background:rgba(255,255,255,.78) !important;
+    border-color:rgba(15,23,42,.10) !important;
+  }
+  html[data-theme="light"] .file-row.clean{ border-bottom-color:rgba(15,23,42,.07); }
+  html[data-theme="light"] .plain-warn{ color:#8f4d00 !important; }
+  html[data-theme="dark"] .plain-warn{ color:#eab04d; }
+
+  /* ===== v4 疏密微调：紧凑基础上略微放松呼吸感 ===== */
+  .dialog{ width:min(485px,100%) !important; padding:17px 18px 0 !important; }
+  .progwin{ width:min(555px,100%) !important; }
+  .stage{ padding:24px 20px; min-height:210px; }
+
+  /* 头部标题块 */
+  .err-top, .progwin .err-top{ gap:11px; margin-bottom:12px; padding-right:22px; }
+  .progwin .err-top{ padding-right:0; }
+  .err-ic{ width:21px !important; height:22px !important; margin-top:1px !important; }
+  .err-ic svg{ width:20px !important; height:20px !important; }
+  .err-title{ font-size:14.5px !important; margin:0 0 4px !important; line-height:1.4; }
+  .err-lead{ font-size:12.5px !important; line-height:1.6 !important; }
+
+  /* A 组路径条与数据块 */
+  .dialog .loc-line{
+    margin-top:11px !important;
+    padding:5px 10px !important;
+    gap:6px;
+  }
+  .dialog .loc-line code{ font-size:11.5px !important; }
+  .dialog .loc-line .loc-k{ font-size:11.5px; }
+  .dialog .fmeta{ margin-top:8px !important; font-size:11.5px !important; }
+  .stat-card{ margin-top:11px !important; padding:6px 12px !important; }
+  .stat-card .bar-slim{ height:5px; margin:3px 0 7px !important; }
+  .mini-stats{ font-size:11.5px !important; gap:14px; margin-bottom:2px !important; }
+
+  /* B 组进度头部与主体 */
+  .progwin .pw-head{ padding:10px 16px 11px; }
+  .progwin .pw-head .pw-bar{ padding:0 0 9px; font-size:12px; }
+  .pw-bar .sub-pct{ font-size:11.5px !important; margin-right:4px; }
+  .progwin .pw-head .pw-track{ height:4px; }
+  .progwin .pw-body{ padding:13px 16px 13px; }
+  .progwin .loc-line{ margin:0 0 9px !important; font-size:11.5px; gap:5px; }
+  .progwin .loc-line code{ font-size:11.5px !important; }
+
+  /* 信息列表卡 */
+  .simple-card, html.wall-on .simple-card{
+    margin-top:10px !important;
+    padding:4px 11px !important;
+  }
+  .progwin .loc-line + .simple-card, .progwin .err-top + .simple-card{ margin-top:0 !important; }
+  .progwin .loc-line + .simple-card{ margin-top:0 !important; }
+  .file-row.clean{ padding:5px 0 !important; }
+  .file-row.clean .fname{ font-size:12px !important; }
+  .file-row.clean .proc{ font-size:11px !important; }
+  .simple-card .grp-row{ padding:5px 0 !important; font-size:12px !important; }
+  .progwin .plain-warn{ margin-top:8px !important; font-size:11px !important; }
+
+  /* 底部操作栏与按钮 */
+  .dialog > .foot{ margin:14px -18px 0 !important; padding:9px 18px !important; }
+  .progwin .pw-body > .fail-panel > .foot{ margin:13px -16px -13px !important; padding:9px 16px !important; }
+  .btn{ height:29px !important; padding:0 12px !important; font-size:12px !important; border-radius:6px !important; }
+  .acts{ gap:8px !important; }
+
+  /* 语义图标色彩与尺寸微调 */
+  .err-ic{ width:26px !important; height:26px !important; margin-top:0 !important; }
+  .err-ic svg{ width:25px !important; height:25px !important; }
+  html[data-theme="dark"] .err-ic.warn{ color:#f5a623 !important; }
+  html[data-theme="dark"] .err-ic.danger{ color:#ef5350 !important; }
+  html[data-theme="dark"] .err-ic.info{ color:#38a0ff !important; }
+  html[data-theme="light"] .err-ic.warn{ color:#c27000 !important; }
+  html[data-theme="light"] .err-ic.danger{ color:#d92d20 !important; }
+  html[data-theme="light"] .err-ic.info{ color:#0a6edc !important; }
+  html[data-theme="dark"] .err-ic.ok{ color:#3ddc84 !important; }
+  html[data-theme="light"] .err-ic.ok{ color:#128a4a !important; }
+
+  /* 图标居中与色彩亮度最终微调 */
+  .err-top, .progwin .err-top{ align-items:center; gap:11px; }
+  .err-ic{ width:26px !important; height:26px !important; }
+  .err-ic svg{ width:26px !important; height:26px !important; }
+  /* 双行文字块（标题+正文约50px高）配 35px 图标，视觉重心对齐 */
+  .dialog .err-ic, .progwin .err-ic{ width:36px !important; height:36px !important; background:transparent !important; }
+  .dialog .err-ic svg, .progwin .err-ic svg{ width:35px !important; height:35px !important; }
+  html[data-theme="light"] .err-ic.warn{ color:#d97706 !important; }
+  html.wall-on[data-theme="light"] .err-ic.warn{ color:#c96e00 !important; }
+  html.wall-on[data-theme="light"] .fmeta,
+  html.wall-on[data-theme="light"] .fmeta b{ color:#4b5565 !important; }
+
+  /* 图标统一圆角边框：无底色、仅边框，边框色随语义色 */
+  .dialog .err-ic, .progwin .err-ic{
+    width:40px !important; height:40px !important;
+    border-radius:10px !important;
+    background:transparent !important;
+    border:1px solid color-mix(in srgb, currentColor 45%, transparent) !important;
+    box-shadow:none !important;
+  }
+  .dialog .err-ic svg, .progwin .err-ic svg{ width:25px !important; height:25px !important; }
+
+  /* 多条目名单：卡片高度封顶约 4 行半，超出在卡片内滚动（进度窗/弹窗总高不随条目数增长） */
+  .simple-card.scroll-list{
+    max-height:128px !important;
+    overflow-y:auto !important;
+    overscroll-behavior:contain;
+    padding-right:4px !important;
+  }
+  .simple-card.scroll-list::-webkit-scrollbar{ width:6px; }
+  .simple-card.scroll-list::-webkit-scrollbar-track{ background:transparent; }
+  .simple-card.scroll-list::-webkit-scrollbar-thumb{ background:color-mix(in srgb, currentColor 26%, transparent); border-radius:99px; }
+  .simple-card.scroll-list::-webkit-scrollbar-thumb:hover{ background:color-mix(in srgb, currentColor 38%, transparent); }
+
+/* ===== 独立错误弹窗窗口覆盖 ===== */
+html,body{ background:transparent !important; margin:0 !important; padding:0 !important; overflow:hidden; user-select:none; -webkit-user-select:none; }
+body{ width:100%; }
+#root{ width:100%; }
+.stage{ padding:0 !important; border:none !important; background:transparent !important; min-height:0 !important; border-radius:0 !important; box-shadow:none !important; display:block !important; }
+.dialog{ width:100% !important; margin:0 !important; }
+html[data-theme="dark"] .dialog{ background:rgba(30,31,36,.86); }
+html[data-theme="light"] .dialog{ background:rgba(250,250,252,.78); }
+.dialog code, .dialog .loc-line code{ user-select:text; -webkit-user-select:text; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+(() => {
+  const T = window.__TAURI__;
+  const invoke = (T && T.core) ? T.core.invoke : null;
+  const ev = (T && T.event) ? T.event : null;
+  const ICONS = {"disk": "<svg viewBox=\"0 0 24 24\" fill=\"none\"><rect x=\"2.2\" y=\"3.4\" width=\"19.6\" height=\"17.2\" rx=\"3.2\" fill=\"currentColor\" fill-opacity=\".13\" stroke=\"currentColor\" stroke-width=\"1.8\"/><path d=\"M2.2 14.2h19.6\" stroke=\"currentColor\" stroke-width=\"1.7\"/><circle cx=\"6.4\" cy=\"17.6\" r=\"1.35\" fill=\"currentColor\"/><path d=\"M10.2 17.6h3.2\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\"/><circle cx=\"18.6\" cy=\"18\" r=\"4.9\" fill=\"#f59e0b\"/><path d=\"M18.6 15.4v3.3\" stroke=\"#fff\" stroke-width=\"1.9\" stroke-linecap=\"round\"/><circle cx=\"18.6\" cy=\"20.4\" r=\"1.05\" fill=\"#fff\"/></svg>", "zipFolder": "<svg viewBox=\"0 0 1024 1024\" fill=\"none\"><path d=\"M896 213.333333a42.666667 42.666667 0 0 1 42.666667 42.666667v597.333333a42.666667 42.666667 0 0 1-42.666667 42.666667H128a42.666667 42.666667 0 0 1-42.666667-42.666667V170.666667a42.666667 42.666667 0 0 1 42.666667-42.666667h316.330667l85.333333 85.333333H682.666667v85.333334h85.333333V213.333333h128z m-128 341.333334h-85.333333v85.333333h-85.333334v128h170.666667v-213.333333z m-85.333333-85.333334h-85.333334v85.333334h85.333334v-85.333334z m85.333333-85.333333h-85.333333v85.333333h85.333333V384z m-85.333333-85.333333h-85.333334v85.333333h85.333334V298.666667z\" fill=\"currentColor\"/></svg>", "lock": "<svg viewBox=\"0 0 24 24\" fill=\"none\"><path d=\"M12 2.6l7.8 2.9v5.6c0 4.9-3.3 8.2-7.8 9.7-4.5-1.5-7.8-4.8-7.8-9.7V5.5L12 2.6z\" fill=\"currentColor\" fill-opacity=\".11\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linejoin=\"round\"/><circle cx=\"12\" cy=\"10\" r=\"2.3\" fill=\"currentColor\"/><path d=\"M12 11.5l-1.35 4.3h2.7L12 11.5z\" fill=\"currentColor\"/></svg>", "zipBagDanger": "<svg viewBox=\"0 0 1247 1024\" fill=\"none\"><g transform=\"translate(97,65) scale(0.88)\"><path d=\"M1139.9731 486.672885c28.791873 0 27.274353-23.665115 27.274352-53.810452V317.407842c0-73.825315-3.691266-86.867788-48.314567-128.16895l-147.773673-136.904946c-18.743427-17.389963-21.368327-14.23188-46.304879-14.23188H55.11009c-22.639763 0-35.149053 10.08946-16.44664 31.539815l156.468655 156.22257c30.555478 30.432436 36.256433 38.881333 37.404826 68.452473 0.779267 22.229623 0.20507 44.582288 0.20507 66.934953v73.538217c0 13.698697-2.214759 37.691925-35.436151 4.552561L55.52023 297.762105a14.970133 14.970133 0 0 0-20.9992 0 14.847091 14.847091 0 0 0 0 20.917173l136.94596 136.658862c13.329571 13.329571 27.971592 26.94624 40.275811 41.260148 13.370585 15.790415 19.112554 30.145337 20.38399 50.611355 0.410141 6.193124 0.574197 13.042472 0.61521 20.999201 0.082028 16.159541-0.20507 32.319083-0.20507 48.396596 0 20.466018 0.164056 40.97305 0.20507 61.35704 0.082028 12.427261-2.82997 28.381732-21.90151 10.745685l-0.328112-0.328113-0.287099-0.328112-0.656225-0.574197L56.709638 534.823396c-6.398194-6.480222-16.118527-9.720333-23.542072-1.435492-4.83966 5.372842-4.470533 15.257232 1.148393 20.835144l0.205071 0.246085 141.08838 140.842296c7.423546 7.382532 14.847091 14.888105 22.311651 22.188609a0.820281 0.820281 0 0 0 0.328113 0.328112 0.820281 0.820281 0 0 0 0.328112 0.328113l0.082028 0.082028c0.082028 0.164056 0.164056 0.164056 0.246085 0.246084 21.286299 21.368327 30.350407 31.170689 32.442124 53.441326 1.640563 18.989512 1.271436 39.906684 1.394478 61.192983 0.164056 23.583087 0.246084 46.920089-0.041014 69.600867-0.246084 15.462302-1.31245 30.801562-26.618127 5.454871L55.52023 757.857877a14.888105 14.888105 0 0 0-20.9992 0 14.765063 14.765063 0 0 0 0 20.835144l150.562629 150.398573c6.398194 6.275152 10.29453 10.581629 13.329571 13.944782 5.659941 6.111096 8.941066 9.761347 14.765063 13.534641 25.182635 19.768779 43.59795 21.204271 74.604583 22.270637h822.537055c15.54433 0 29.57114-7.341517 39.537558-19.194582 6.685292-7.8747 11.647994-17.882132 13.862754-28.955929 2.41983-8.325855 3.52721-17.225907 3.527209-25.22365v-126.036219c0-30.965618-4.716617-55.081888-30.145337-55.081888 24.649453 0 30.145337-25.059593 30.145337-49.503975v-138.955649c0-25.42872-1.681577-49.216877-27.274352-49.216877z m-16.897795-251.375199a215.939048 215.939048 0 0 0-20.466018-21.040215c8.98208 8.284841 16.241569 14.806077 20.466018 21.040215z m-22.229623-22.59875l-0.082028-0.082028c0.082028 0 0.082028 0.041014 0.082028 0.082028zM323.383083 93.265982l115.741689 115.536618H315.016214L199.274525 93.265982h124.108558zM245.579404 236.897234c-7.300503-8.284841-16.241569-18.620385-29.489113-31.908942L77.749853 66.852925l138.340438 138.135367 0.574197 0.533183 0.656225 0.656225v0.041014l0.533183 0.574197c0.246084 0.164056 0.410141 0.410141 0.574197 0.574197h0.082028c12.017121 12.099149 20.794131 21.245285 27.069283 29.530126z m120.29425 695.393457h-30.227366v-130.670808h30.227366v130.670808z m0-242.639203h-30.227366V559.021694h30.227366v130.629794z m0-237.9636h-30.227366V321.058094h30.227366v130.629794z m57.050563 480.602803h-30.186351v-130.670808h30.186351v130.670808z m0-242.639203h-30.186351V559.021694h30.186351v130.629794z m0-237.9636h-30.186351V321.058094h30.186351v130.629794z m687.395714 497.62364z m0.246085-210.115051z m15.790414-272.251357c-1.271436 1.189408-2.788956 1.886647-4.224448 2.747942 1.968675-1.189408 3.978364-2.378816 5.577912-4.101406a21.040215 21.040215 0 0 1-1.353464 1.353464z m-9.18715-182.717656c-2.214759-0.779267-4.470533-1.599549-6.849349-1.599548h-340.170647c3.814308 25.141621 3.814308 63.407743 3.814307 132.147314v562.630932h-113.567943V411.042951c0-82.725367-0.082028-112.009409-6.070082-128.415035H287.700847a23.911199 23.911199 0 0 0-17.389963 8.038756 29.776211 29.776211 0 0 0-7.423545 15.421288c-0.451155-20.507032-0.082028-51.759749-6.439208-59.265322 8.120785 5.413856 16.077513 6.275152 27.889563 6.398194l1.10738-0.123042h345.215377L416.649065 39.45553h137.110016l176.688588 176.360475h-0.082028c14.929119 14.806077 24.567424 24.649453 31.006633 37.281785h319.868686c6.193124-0.123042 12.50929-0.041014 18.579371-0.123043 3.73228 0 7.259489 0 10.4996-0.20507 1.51752-0.123042 2.6249-0.451155 4.060393-0.615211a34.738912 34.738912 0 0 0 6.726306-1.353464c1.10738-0.451155 1.558534-1.189408 2.378816-1.763605 1.599549-1.10738 3.199097-2.214759 3.281125-4.060392 6.439208 16.815766 8.530925 29.161 8.818024 65.581488-0.082028-2.296788-0.779267-4.306477-1.353464-6.480222v-0.123042c-0.328113-1.353464-0.328113-2.82997-0.861296-4.060392a28.873901 28.873901 0 0 0-5.659941-9.146137 24.198298 24.198298 0 0 0-10.540614-6.521236z m18.497343 393.406903z m-7.956729-212.042711z m7.956729-149.86539v-1.804619 1.804619z\" fill=\"currentColor\"/></g><circle cx=\"930\" cy=\"825\" r=\"190\" fill=\"#ef4444\"/><path d=\"M861 756l138 138M999 756l-138 138\" stroke=\"#fff\" stroke-width=\"62\" stroke-linecap=\"round\"/></svg>", "zipBagWarn": "<svg viewBox=\"0 0 1247 1024\" fill=\"none\"><g transform=\"translate(97,65) scale(0.88)\"><path d=\"M1139.9731 486.672885c28.791873 0 27.274353-23.665115 27.274352-53.810452V317.407842c0-73.825315-3.691266-86.867788-48.314567-128.16895l-147.773673-136.904946c-18.743427-17.389963-21.368327-14.23188-46.304879-14.23188H55.11009c-22.639763 0-35.149053 10.08946-16.44664 31.539815l156.468655 156.22257c30.555478 30.432436 36.256433 38.881333 37.404826 68.452473 0.779267 22.229623 0.20507 44.582288 0.20507 66.934953v73.538217c0 13.698697-2.214759 37.691925-35.436151 4.552561L55.52023 297.762105a14.970133 14.970133 0 0 0-20.9992 0 14.847091 14.847091 0 0 0 0 20.917173l136.94596 136.658862c13.329571 13.329571 27.971592 26.94624 40.275811 41.260148 13.370585 15.790415 19.112554 30.145337 20.38399 50.611355 0.410141 6.193124 0.574197 13.042472 0.61521 20.999201 0.082028 16.159541-0.20507 32.319083-0.20507 48.396596 0 20.466018 0.164056 40.97305 0.20507 61.35704 0.082028 12.427261-2.82997 28.381732-21.90151 10.745685l-0.328112-0.328113-0.287099-0.328112-0.656225-0.574197L56.709638 534.823396c-6.398194-6.480222-16.118527-9.720333-23.542072-1.435492-4.83966 5.372842-4.470533 15.257232 1.148393 20.835144l0.205071 0.246085 141.08838 140.842296c7.423546 7.382532 14.847091 14.888105 22.311651 22.188609a0.820281 0.820281 0 0 0 0.328113 0.328112 0.820281 0.820281 0 0 0 0.328112 0.328113l0.082028 0.082028c0.082028 0.164056 0.164056 0.164056 0.246085 0.246084 21.286299 21.368327 30.350407 31.170689 32.442124 53.441326 1.640563 18.989512 1.271436 39.906684 1.394478 61.192983 0.164056 23.583087 0.246084 46.920089-0.041014 69.600867-0.246084 15.462302-1.31245 30.801562-26.618127 5.454871L55.52023 757.857877a14.888105 14.888105 0 0 0-20.9992 0 14.765063 14.765063 0 0 0 0 20.835144l150.562629 150.398573c6.398194 6.275152 10.29453 10.581629 13.329571 13.944782 5.659941 6.111096 8.941066 9.761347 14.765063 13.534641 25.182635 19.768779 43.59795 21.204271 74.604583 22.270637h822.537055c15.54433 0 29.57114-7.341517 39.537558-19.194582 6.685292-7.8747 11.647994-17.882132 13.862754-28.955929 2.41983-8.325855 3.52721-17.225907 3.527209-25.22365v-126.036219c0-30.965618-4.716617-55.081888-30.145337-55.081888 24.649453 0 30.145337-25.059593 30.145337-49.503975v-138.955649c0-25.42872-1.681577-49.216877-27.274352-49.216877z m-16.897795-251.375199a215.939048 215.939048 0 0 0-20.466018-21.040215c8.98208 8.284841 16.241569 14.806077 20.466018 21.040215z m-22.229623-22.59875l-0.082028-0.082028c0.082028 0 0.082028 0.041014 0.082028 0.082028zM323.383083 93.265982l115.741689 115.536618H315.016214L199.274525 93.265982h124.108558zM245.579404 236.897234c-7.300503-8.284841-16.241569-18.620385-29.489113-31.908942L77.749853 66.852925l138.340438 138.135367 0.574197 0.533183 0.656225 0.656225v0.041014l0.533183 0.574197c0.246084 0.164056 0.410141 0.410141 0.574197 0.574197h0.082028c12.017121 12.099149 20.794131 21.245285 27.069283 29.530126z m120.29425 695.393457h-30.227366v-130.670808h30.227366v130.670808z m0-242.639203h-30.227366V559.021694h30.227366v130.629794z m0-237.9636h-30.227366V321.058094h30.227366v130.629794z m57.050563 480.602803h-30.186351v-130.670808h30.186351v130.670808z m0-242.639203h-30.186351V559.021694h30.186351v130.629794z m0-237.9636h-30.186351V321.058094h30.186351v130.629794z m687.395714 497.62364z m0.246085-210.115051z m15.790414-272.251357c-1.271436 1.189408-2.788956 1.886647-4.224448 2.747942 1.968675-1.189408 3.978364-2.378816 5.577912-4.101406a21.040215 21.040215 0 0 1-1.353464 1.353464z m-9.18715-182.717656c-2.214759-0.779267-4.470533-1.599549-6.849349-1.599548h-340.170647c3.814308 25.141621 3.814308 63.407743 3.814307 132.147314v562.630932h-113.567943V411.042951c0-82.725367-0.082028-112.009409-6.070082-128.415035H287.700847a23.911199 23.911199 0 0 0-17.389963 8.038756 29.776211 29.776211 0 0 0-7.423545 15.421288c-0.451155-20.507032-0.082028-51.759749-6.439208-59.265322 8.120785 5.413856 16.077513 6.275152 27.889563 6.398194l1.10738-0.123042h345.215377L416.649065 39.45553h137.110016l176.688588 176.360475h-0.082028c14.929119 14.806077 24.567424 24.649453 31.006633 37.281785h319.868686c6.193124-0.123042 12.50929-0.041014 18.579371-0.123043 3.73228 0 7.259489 0 10.4996-0.20507 1.51752-0.123042 2.6249-0.451155 4.060393-0.615211a34.738912 34.738912 0 0 0 6.726306-1.353464c1.10738-0.451155 1.558534-1.189408 2.378816-1.763605 1.599549-1.10738 3.199097-2.214759 3.281125-4.060392 6.439208 16.815766 8.530925 29.161 8.818024 65.581488-0.082028-2.296788-0.779267-4.306477-1.353464-6.480222v-0.123042c-0.328113-1.353464-0.328113-2.82997-0.861296-4.060392a28.873901 28.873901 0 0 0-5.659941-9.146137 24.198298 24.198298 0 0 0-10.540614-6.521236z m18.497343 393.406903z m-7.956729-212.042711z m7.956729-149.86539v-1.804619 1.804619z\" fill=\"currentColor\"/></g><circle cx=\"930\" cy=\"825\" r=\"190\" fill=\"#f59e0b\"/><path d=\"M930 742v112\" stroke=\"#fff\" stroke-width=\"56\" stroke-linecap=\"round\"/><circle cx=\"930\" cy=\"912\" r=\"34\" fill=\"#fff\"/></svg>"};
+  const FOLDER = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 4h5l1.5 1.5h6.5v8h-13z"/></svg>';
+  const CLOSE_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+  const root = document.getElementById('root');
+  let cur = null;
+
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const baseName = (p) => { const s = String(p || ''); const i = Math.max(s.lastIndexOf('\\'), s.lastIndexOf('/')); return i >= 0 ? s.slice(i + 1) : s; };
+  const driveOf = (p) => { const m = /^([A-Za-z]:)/.exec(String(p || '')); return m ? m[1].toUpperCase() : ''; };
+  function fmtSize(b){
+    b = Number(b) || 0;
+    if (b < 1024) return b + ' B';
+    if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
+    if (b < 1024 * 1024 * 1024) return (b / 1024 / 1024).toFixed(1) + ' MB';
+    return (b / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+  }
+  function fmtNum(b){
+    // 空间数值：≥1 GB 显示 1 位小数，否则显示 MB 整数
+    b = Number(b) || 0;
+    if (b >= 1024 * 1024 * 1024) return (b / 1024 / 1024 / 1024).toFixed(1) + ' GB';
+    if (b >= 1024 * 1024) return Math.round(b / 1024 / 1024) + ' MB';
+    return fmtSize(b);
+  }
+  function topHtml(iconCls, svg, title, lead){
+    return `<div class="err-top"><div class="err-ic ${iconCls}">${svg}</div><div><div class="err-title">${title}</div><div class="err-lead">${lead}</div></div></div>`;
+  }
+  function locHtml(label, path){
+    return `<div class="loc-line">${FOLDER}<span class="loc-k">${esc(label)}</span><code>${esc(path || '')}</code></div>`;
+  }
+  function dialog(inner){
+    return `<div class="dialog"><button class="dlg-close" data-act="close" title="关闭">${CLOSE_SVG}</button>${inner}</div>`;
+  }
+  function foot(btns){
+    return `<div class="foot"><div class="acts">${btns}</div></div>`;
+  }
+  const B = (act, label, cls) => `<button class="btn${cls ? ' ' + cls : ''}" data-act="${act}">${esc(label)}</button>`;
+
+  function render(d){
+    cur = d || {};
+    const k = cur.kind;
+    let out = '';
+    if (k === 'space') {
+      const dest = cur.dest || '';
+      const drv = driveOf(dest);
+      const need = Number(cur.need) || 0, free = Number(cur.free) || 0, lack = Number(cur.lack) || Math.max(0, need - free);
+      const pct = Math.max(4, Math.min(100, Math.round(need / Math.max(1, need + free) * 100)));
+      const lead = drv
+        ? `无法完整解压到 <b>${esc(drv)}</b> 盘，请先清理空间或换个位置。`
+        : '目标磁盘空间不足，无法完整解压，请先清理空间或换个位置。';
+      out = dialog(
+        topHtml('warn', ICONS.disk, '磁盘空间不足', lead) +
+        locHtml('目标位置', dest) +
+        `<div class="simple-card stat-card"><div class="bar-slim"><i class="u" style="width:${pct}%"></i></div>` +
+        `<div class="mini-stats"><span>峰值需要<b>${fmtNum(need)}</b></span><span>可用<b>${fmtNum(free)}</b></span><span class="bad">还差<b>${fmtNum(lack)}</b></span></div></div>` +
+        foot(B('recheck', '重新检查并继续') + B('change_dest', '更换位置…', 'primary'))
+      );
+    } else if (k === 'fat32') {
+      const dest = cur.dest || '';
+      const drv = driveOf(dest);
+      const lead = drv
+        ? `<b>${esc(drv)}</b> 盘为 FAT32 格式，不支持超过 4 GB 的单个文件。`
+        : '目标磁盘为 FAT32 格式，不支持超过 4 GB 的单个文件。';
+      const files = Array.isArray(cur.files) ? cur.files : [];
+      const rows = files.map(f => `<div class="file-row clean"><span class="fname">${esc(f.name)}</span><span class="proc">${fmtSize(f.size)}</span></div>`).join('');
+      out = dialog(
+        topHtml('warn', ICONS.zipFolder, '文件超过目标磁盘的大小上限', lead) +
+        locHtml('目标位置', dest) +
+        (rows ? `<div class="simple-card scroll-list">${rows}</div>` : '') +
+        foot(B('change_dest', '更换位置…', 'primary'))
+      );
+    } else if (k === 'noperm') {
+      out = dialog(
+        topHtml('danger', ICONS.lock, '没有写入权限', '当前账户无法写入目标文件夹，尚未写入任何文件。') +
+        locHtml('目标位置', cur.dest || '') +
+        foot(B('change_dest', '更换位置…', 'primary'))
+      );
+    } else if (k === 'nodest') {
+      const drv = driveOf(cur.dest || '');
+      const lead = drv
+        ? `找不到 <b>${esc(drv)}</b> 盘，可能已断开或拔出；尚未写入任何文件。`
+        : '目标文件夹不存在或无法访问；尚未写入任何文件。';
+      out = dialog(
+        topHtml('warn', ICONS.disk, '目标位置不可用', lead) +
+        locHtml('目标位置', cur.dest || '') +
+        foot(B('change_dest', '更换位置…', 'primary'))
+      );
+    } else if (k === 'missing_volume') {
+      out = dialog(
+        topHtml('warn', ICONS.zipBagWarn, '缺少分卷，无法继续解压', `缺少分卷 <b>${esc(cur.missing || '')}</b>，请将它放回下面的位置后再试。`) +
+        locHtml('文件位置', cur.path || '') +
+        foot(B('open_folder', '打开所在文件夹') + B('reselect', '重新选择文件…', 'primary'))
+      );
+    } else { // openfail
+      out = dialog(
+        topHtml('danger', ICONS.zipBagDanger, '无法打开这个压缩包', `<b>${esc(cur.name || baseName(cur.path))}</b> 已损坏或格式不受支持。`) +
+        locHtml('文件位置', cur.path || '') +
+        (cur.meta ? `<div class="fmeta">${esc(cur.meta)}</div>` : '') +
+        foot(B('open_folder', '打开所在文件夹') + B('reselect', '重新选择文件…', 'primary'))
+      );
+    }
+    root.innerHTML = out;
+    lastW = 0; lastH = 0;
+    scheduleFit();
+    // 字体/滚动条落定后再量一次：首次测量时行高可能因字体回退略高，窗口会多出几像素空白
+    setTimeout(scheduleFit, 90);
+    setTimeout(scheduleFit, 240);
+    try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => scheduleFit()); } catch (e) {}
+  }
+
+  let lastW = 0, lastH = 0;
+  function fit(){
+    fitRaf = 0;
+    const card = root.querySelector('.dialog');
+    if (!card) return;
+    const w = Math.ceil(card.offsetWidth), h = Math.ceil(card.offsetHeight);
+    if (w < 40 || h < 40) return;
+    const dpr = window.devicePixelRatio || 1;
+    const nw = Math.round(w * dpr), nh = Math.round(h * dpr);
+    if (nw === lastW && nh === lastH) return;
+    lastW = nw; lastH = nh;
+    try {
+      const win = T.window.getCurrentWindow();
+      Promise.resolve(win.setSize(new T.window.PhysicalSize(nw, nh))).then(() => {
+        if (invoke) invoke('window_center_on_main', { label: 'errwin' }).catch(() => {});
+      }).catch(() => {});
+    } catch (e) {}
+  }
+  let fitRaf = 0;
+  function scheduleFit(){ if (!fitRaf) fitRaf = requestAnimationFrame(fit); }
+
+  root.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    const act = btn.dataset.act;
+    if (act === 'close') { if (invoke) invoke('error_close').catch(() => {}); return; }
+    const payload = Object.assign({}, cur || {});
+    if (act === 'recheck') { if (invoke) invoke('ui_action', { action: 'recheck', payload }).catch(() => {}); if (invoke) invoke('error_close').catch(() => {}); return; }
+    if (act === 'change_dest') { if (invoke) invoke('ui_action', { action: 'change_dest', payload }).catch(() => {}); if (invoke) invoke('error_close').catch(() => {}); return; }
+    if (act === 'open_folder') { if (invoke) invoke('ui_action', { action: 'open_folder', payload: { path: cur.path || '', select: true } }).catch(() => {}); return; }
+    if (act === 'reselect') { if (invoke) invoke('ui_action', { action: 'reselect', payload }).catch(() => {}); if (invoke) invoke('error_close').catch(() => {}); return; }
+  });
+
+  function setTheme(t){ document.documentElement.dataset.theme = (t === 'light') ? 'light' : 'dark'; }
+  if (ev) ev.listen('errwin-init', (e) => { const p = e.payload || {}; if (p.theme) setTheme(p.theme); render(p); });
+  if (ev) ev.listen('app-theme', (e) => { setTheme(e && e.payload); });
+  if (invoke) invoke('error_state').then((p) => { if (p && p.kind) { if (p.theme) setTheme(p.theme); render(p); } }).catch(() => {});
+})();
+</script>
+</body>
+</html>

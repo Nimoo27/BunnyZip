@@ -511,3 +511,26 @@ cargo test --release --bin bunnyzip update::tests::compares_versions
 - **修复**：`archiver/shell/make_assets.py` 改为 `bleed_flatten`——用最近不透明像素的颜色外扩填满透明/半透明区域，再把 alpha 全置 255，69 个资产全部不透明（图标成为实心蓝色方块，不再依赖菜单底色）；稀疏包清单版本 `1.2.3.0 → 1.2.4.0`（`archiver/shell/AppxManifest.xml` 与 `BunnyZip/shell/AppxManifest.xml`）。深色、浅色主题实测右键菜单图标 28×28、边缘异常像素 0、四角为蓝色无底板。
 - **打包**：版本号 0.3.12-beta → **0.3.13-beta**（`0.3.13.0`），安装界面预览稿与 `u_*.png` 重烘；`python tools/build_release.py --inno` → `BunnyZip/BunnyZip.exe` 50,944,512 B、`BunnyZip-Setup-0.3.13-beta.exe` 30,892,324 B；旧 `BunnyZip-Setup-0.3.12-beta.exe` 备份到 `_tmp/archive/old_installers/BunnyZip-Setup-0.3.12-beta-20261229.exe`；`docs/update/latest.json` 用 `tools/update_manifest.py 0.3.13-beta … _tmp/notes_0.3.13.txt` 重新生成。
 - **说明**：从 1.3.10-beta 起包含：压缩包内文件可直接拖到外部；加密包拖到文件夹松手后再输密码直接解压复制；密码管理器窗口固定尺寸；加密包解压卡 99%/0 字节空壳修复；关于页去检查更新按钮、检查更新圆环图标；版本线 1.3.11 → 0.3.x。
+
+
+## 0.3.14-beta 修复加密包取消密码后双击仍能通过旧缓存打开图片（2026-12-30）
+
+- **现象**：打开加密 zip 时缩略图弹「请输入密码以预览图片」→ 取消 → 双击图片直接打开了（不弹密码）。
+- **根因**：`open_entry` 的图片/非图片分支都先看 `extracted_file_fresh(temp_root/xxx, entry.size)`，命中就直接 `shell_open`；之前解压成功留在 `%TEMP%\BunnyZip\<stem>-<hash>` 的缓存文件不再校验密码 → 取消密码后仍能看旧缓存；传入错误密码时也会因缓存命中“打开成功”。
+- **修复**：`sevenz::Archive::verify_password()`（取最小加密条目 test_mode 试解，不写盘）+ `open_entry` 对 `entry.encrypted` 条目：没密码直接返回「该压缩包已加密，请输入密码」（前端走弹密码框）；本次传入新密码时先 `with_cached_archive(...)` + `verify_password()` 校验通过才允许用缓存/打开（校验通过后 `update_pw` 缓存密码，后续不再重复验证）。
+- **验证**：`_tmp/probe_cache_pw_flow.py`（dev 与发布 exe 均通过、旧版对照复现）：预热输密码打开 → 重开取消 → 双击弹密码框且不打开 → 输错重问「密码错误，请重新输入」→ 输对才打开；桌面 `hg.zip`（旧缓存 `hg-011dc457`）同样拦截成功。
+- **打包**：0.3.13-beta → **0.3.14-beta**（`0.3.14.0`）；位图重烘；`build_release.py --inno` → `BunnyZip/BunnyZip.exe` 50,967,552 B（sha256 7129915e…）、`BunnyZip-Setup-0.3.14-beta.exe` 30,895,057 B（sha256 c0a63500…）；旧 0.3.13 包备份 `_tmp/archive/old_installers/BunnyZip-Setup-0.3.13-beta-20261230.exe`；`latest.json` 已更新；未推 Git（等确认）。
+
+
+## 0.3.15-beta 错误提示实装：A 组独立错误弹窗 + B 组进度窗结果页 + 预检与逐文件临时替换（2026-12-30）
+
+- **后端**
+  - 新增 `archiver/src-tauri/src/uierr.rs`：`BZERR:` 结构化错误协议（`bz()` / `parse_bz()`，自动补纯文本 `msg` 兜底以兼容旧判断）；`reason_of_io` / `classify_replace_error` 归类 locked / perm / toolong / space / data / other / notfound；Restart Manager 查占用程序（`LoadLibraryW("rstrtmgr.dll")` 动态取 `RmStartSession/RmRegisterResources/RmGetList/RmEndSession`，mingw 无导入库），常见进程映射友好名，查不到返回 None（界面显示「占用程序未识别」）；`preflight()`：最近已存在祖先（否则 nodest）→ 写测试文件（拒绝→noperm）→ FAT32 单文件 >4GB（fat32，文件列表最多 200 项）→ 峰值空间 = 新文件 + 将被覆盖的旧同名文件（space）；`find_missing_volume()` 诊断 `name.partN.rar` / `name.00N` / `name.rNN` 缺号。
+  - `sevenz.rs`：逐文件先写同目录临时文件 `.{原名}.{pid}.bztemporary`，`SetOperationResult` 时先关句柄再 `MoveFileExW(REPLACE_EXISTING|WRITE_THROUGH)`；失败/数据错误只删临时文件并记入 `failures`（不致命，其余文件继续）；盘满为致命 `fatal = Some("space")`，停写并清当前临时文件、已完成保留；`extract_indices` 返回 `BZERR`：space(phase mid) / cancel(op extract|test) / corrupt(test) / corrupt(extract，全 data) / failures；flat 预览与 test_mode 不走临时文件。
+  - `main.rs`：新命令 `diagnose_open_failure`、`preflight_extract`、`ui_action`（emit 到 main 的 `ui-action`）、`error_open`（`errwin` 独立窗口，加载 `error.html`，485 宽，复用图标/无边框/玻璃/定位）、`error_state`、`error_close`、`window_center_on_main`；`capabilities/default.json` 的 `windows` 加 `errwin`；`set_window_theme` 同步 `errwin` 亚克力与 `app-theme`。
+- **前端**
+  - `archiver/dist/error.html`（新）：A 组 6 种 kind（space / fat32 / noperm / nodest / missing_volume / openfail），按 `.dialog` 实际尺寸 `setSize` + `window_center_on_main`，字体落定后再量一次（避免首次量到回退字体行高、窗口多出几像素）；按钮 `data-act` → `ui_action` + `error_close`（`open_folder` 不关窗）。
+  - `progress.html`：新增 `#pwFail` 渲染 B 组结果页（space / failures(全 locked→占用名单 否则按原因分组) / corrupt(test|extract) / test_ok / cancel(extract|test)），`body.fail-mode` 隐藏进度卡；名单卡 `simple-card scroll-list`（`max-height:128px` 卡片内滚动），占用程序列去边框纯文字；`showResultUi()` 只接管白名单 kind，未知 kind 回退旧失败卡片；`fitWindow()` 在 fail 模式按 `#pwFail .progwin` 定尺寸；按钮 `data-fa`（min/close/retry_extract/continue_extract/repair）→ `ui_action` + 关窗。
+  - `index.html`：`parseBzErr / showErrorDialog / onUiAction / lastExtractJob`；`runExtract` 在开进度窗前调 `preflight_extract`（失败→`error_open` 弹 A 组弹窗、不写盘），catch 中 BZERR 透传 `ui` 给进度窗；`testArchive` 成功 → `ui.test_ok`，BZERR → `ui`；`openPath` 失败时 `diagnose_open_failure` → A3/A4 弹窗；主窗监听 `ui-action` 分发 open_folder / reselect / repair / change_dest / recheck / retry_extract / continue_extract。
+- **自测**：Rust `cargo test --features custom-protocol -- --skip open_and_extract` → 23 passed / 6 ignored（旧 `open_and_extract` 依赖缺失的 `_tmp/test.7z`，与本轮无关）；Playwright + mock `__TAURI__`（工作区 `_tmp/`）：`test_error_win.py`（error.html 全过）、`test_progress_fail.py`（progress.html 44 项全过）、`test_index_wiring.py`（index.html 30 项全过）。
+- **打包**：0.3.14-beta → **0.3.15-beta**（`0.3.15.0`），16 处同步 + 安装界面预览稿并 `bake_ui.py` 重烘；`build_release.py --inno` → `BunnyZip/BunnyZip.exe` 51,329,024 B、`BunnyZip-Setup-0.3.15-beta.exe` 30,964,455 B（sha256 36c39881…）；旧 0.3.14 包备份 `_tmp/archive/old_installers/BunnyZip-Setup-0.3.14-beta-20261230.exe`；`latest.json` 已更新；未推 Git（等确认）。
