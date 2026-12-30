@@ -134,7 +134,7 @@
     }
     .hero-meta span{display:inline-flex; align-items:center; gap:6px}
     .hero-meta svg{color:#7fb2ff; flex:none}
-    .hero-demo{position:relative; margin:30px auto 0; max-width:1120px; z-index:1; scroll-margin-top:86px}
+    .hero-demo{position:relative; margin:30px auto 0; max-width:1120px; z-index:1}
     .hero-demo::before{
       content:""; position:absolute; left:8%; right:8%; top:10%; bottom:4%; z-index:-1; border-radius:50%;
       background:radial-gradient(closest-side, rgba(76,141,255,.32), rgba(124,92,255,.12) 55%, transparent 75%);
@@ -265,7 +265,6 @@
     }
 
     /* interactive demo */
-    #demo{padding-top:24px}
     .demo-frame{
       position:relative; width:100%; max-width:1280px; margin:0 auto; aspect-ratio:1440 / 1060;
       border-radius:24px; overflow:hidden; border:1px solid var(--line-strong); background:#0a0d13;
@@ -323,7 +322,6 @@
       <nav class="nav-links" aria-label="主导航">
         <a href="#features"><span class="zh">特点</span><span class="en">Features</span></a>
         <a href="#showcase"><span class="zh">截图</span><span class="en">Screenshots</span></a>
-        <a href="#demo"><span class="zh">体验</span><span class="en">Live demo</span></a>
         <a href="#download"><span class="zh">下载</span><span class="en">Download</span></a>
         <a href="https://github.com/Nimoo27/BunnyZip" target="_blank" rel="noopener">GitHub</a>
       </nav>
@@ -374,7 +372,7 @@
           <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span class="zh">开源（MIT）</span><span class="en">Open source (MIT)</span></span>
           <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span class="zh">安装包约 30 MB</span><span class="en">~30 MB installer</span></span>
         </div>
-        <div class="hero-demo" id="demo">
+        <div class="hero-demo">
           <div class="demo-frame">
             <iframe id="demoFrame" src="demo.html" title="BunnyZip 交互演示" allowfullscreen></iframe>
           </div>
@@ -549,7 +547,6 @@
       <div class="footer-links">
         <a href="#features"><span class="zh">特点</span><span class="en">Features</span></a>
         <a href="#showcase"><span class="zh">截图</span><span class="en">Screenshots</span></a>
-        <a href="#demo"><span class="zh">体验</span><span class="en">Live demo</span></a>
         <a href="#download"><span class="zh">下载</span><span class="en">Download</span></a>
         <a href="https://github.com/Nimoo27/BunnyZip" target="_blank" rel="noopener">GitHub</a>
         <a href="https://github.com/Nimoo27/BunnyZip/blob/main/License.md" target="_blank" rel="noopener"><span class="zh">开源许可</span><span class="en">License</span></a>
