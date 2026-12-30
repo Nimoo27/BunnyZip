@@ -45,4 +45,8 @@ cp target/release/bunnyzip.exe ../../BunnyZip/BunnyZip.exe
 
 ## 许可
 
-7-Zip 组件遵循其自带许可（见 `BunnyZip/7z-License.txt` 与 `vendor/7zip/License.txt`）；界面字体为 HarmonyOS Sans（见 `archiver/dist/fonts/`）。
+BunnyZip 自有源码（不含第三方库与 7-Zip 组件）采用 **MIT** 许可；项目 Logo、应用图标与文件关联图标采用 CC BY-ND 4.0 许可。完整条款见 [License.md](License.md)。
+
+- 7-Zip 组件（`BunnyZip/7z.dll`、`vendor/7zip/` 等）遵循 7-Zip 许可（GNU LGPL + unRAR 限制条款等，见 `BunnyZip/7z-License.txt` 与 `vendor/7zip/License.txt`）
+- 界面字体 HarmonyOS Sans 遵循华为 HarmonyOS Sans 字体许可协议
+- 其余第三方库遵循各自原始许可
