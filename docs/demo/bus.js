@@ -534,7 +534,8 @@
     progress_close: function (args, fromLabel) {
       var w = wins[fromLabel];
       if (w) {
-        // 小窗自己请求关闭：若是主界面任务结束后小窗还开着，关闭后给出重开占位
+        // 小窗自己请求关闭：停掉仍在跑的任务，隐藏小窗并通知外层（外层切回主程序界面）
+        stopJob(fromLabel);
         w.minimized = false; w.visible = false;
         syncFrameGeometry(w);
         if (hooks.onProgHidden) hooks.onProgHidden(fromLabel, 'closed');

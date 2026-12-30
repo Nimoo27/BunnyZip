@@ -103,15 +103,15 @@
     .header-cta{display:inline-flex}
 
     /* ---------- hero ---------- */
-    .hero{padding:88px 0 0; text-align:center; position:relative}
+    .hero{padding:36px 0 0; text-align:center; position:relative}
     .eyebrow{
       display:inline-flex; align-items:center; gap:9px; height:32px; padding:0 14px; border-radius:999px;
       border:1px solid var(--line); background:rgba(255,255,255,.04); color:var(--text-soft);
-      font-size:13px; letter-spacing:.02em; margin-bottom:28px;
+      font-size:13px; letter-spacing:.02em; margin-bottom:14px;
     }
     .eyebrow .dot{width:6px; height:6px; border-radius:50%; background:var(--green); box-shadow:0 0 0 4px rgba(56,211,159,.14)}
     h1{
-      margin:0; font-size:clamp(40px, 6.4vw, 78px); line-height:1.08; letter-spacing:-.035em; font-weight:800;
+      margin:0; font-size:clamp(36px, 5vw, 62px); line-height:1.08; letter-spacing:-.035em; font-weight:800;
       text-wrap:balance;
     }
     h1 .grad{
@@ -119,34 +119,28 @@
       -webkit-background-clip:text; background-clip:text; color:transparent;
     }
     .tagline{
-      margin:22px auto 0; font-size:clamp(19px, 2.4vw, 26px); font-weight:650; letter-spacing:.01em;
+      margin:12px auto 0; font-size:clamp(17px, 1.9vw, 22px); font-weight:650; letter-spacing:.01em;
       color:#e6ecf8;
     }
     .tagline b{font-weight:750; color:#fff}
     .lead{
-      margin:18px auto 0; max-width:660px; color:var(--muted); font-size:16px; line-height:1.85;
+      margin:26px auto 0; max-width:680px; color:var(--muted); font-size:15px; line-height:1.8;
     }
-    .hero-cta{margin-top:34px; display:flex; align-items:center; justify-content:center; gap:12px; flex-wrap:wrap}
-    .hero-cta .btn{height:50px; padding:0 26px; font-size:15.5px}
+    .hero-cta{margin-top:20px; display:flex; align-items:center; justify-content:center; gap:12px; flex-wrap:wrap}
+    .hero-cta .btn{height:48px; padding:0 24px; font-size:15px}
     .hero-meta{
-      margin:22px auto 0; display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:8px 20px;
+      margin:14px auto 0; display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:8px 20px;
       color:var(--muted); font-size:13px;
     }
     .hero-meta span{display:inline-flex; align-items:center; gap:6px}
     .hero-meta svg{color:#7fb2ff; flex:none}
-    .hero-shot{
-      position:relative; margin:56px auto 0; max-width:1060px; z-index:1;
-    }
-    .hero-shot::before{
+    .hero-demo{position:relative; margin:30px auto 0; max-width:1120px; z-index:1; scroll-margin-top:86px}
+    .hero-demo::before{
       content:""; position:absolute; left:8%; right:8%; top:10%; bottom:4%; z-index:-1; border-radius:50%;
       background:radial-gradient(closest-side, rgba(76,141,255,.32), rgba(124,92,255,.12) 55%, transparent 75%);
       filter:blur(60px);
     }
-    .hero-shot img{
-      width:100%; height:auto; border-radius:20px;
-      filter:drop-shadow(0 36px 80px rgba(0,0,0,.65)) drop-shadow(0 0 0 rgba(0,0,0,0));
-      animation:floatIn .9s cubic-bezier(.2,.7,.2,1) both;
-    }
+    .hero-demo .demo-frame{animation:floatIn .9s cubic-bezier(.2,.7,.2,1) both}
     @keyframes floatIn{from{opacity:0; transform:translateY(26px) scale(.985)} to{opacity:1; transform:none}}
     .glow-line{
       height:1px; max-width:860px; margin:0 auto;
@@ -287,7 +281,7 @@
     .js .reveal.in{opacity:1; transform:none}
     @media (prefers-reduced-motion: reduce){
       .js .reveal{opacity:1; transform:none; transition:none}
-      .hero-shot img{animation:none}
+      .hero-demo .demo-frame{animation:none}
       html{scroll-behavior:auto}
     }
 
@@ -300,13 +294,13 @@
       .wrap{width:min(var(--max), calc(100% - 32px))}
       .nav-links{display:none}
       .header-cta{display:none}
-      .hero{padding-top:64px}
+      .hero{padding-top:34px}
       section{padding:76px 0}
       .shots-grid{gap:14px}
       .shot.span7,.shot.span6,.shot.span5{grid-column:span 12}
       .shot-progress .shot-media img{max-width:340px}
       .demo-frame{border-radius:16px}
-      #demo{padding-top:12px}
+      .hero-demo{margin-top:28px}
       .download-card{padding:48px 20px 44px; border-radius:22px}
     }
     @media (max-width: 560px){
@@ -363,10 +357,6 @@
           <span class="zh"><b>美观、优雅、精致、免费。</b></span>
           <span class="en"><b>Beautiful. Elegant. Refined. Free.</b></span>
         </p>
-        <p class="lead">
-          <span class="zh">告别传统压缩软件陈旧繁杂的界面，以现代极简设计呈现：支持深色与浅色主题，布局干净有序，优雅耐看，上手自然。</span>
-          <span class="en">Leave dated, cluttered interfaces behind. A minimal, modern design with dark and light themes — clean, elegant, and natural from the first click.</span>
-        </p>
         <div class="hero-cta">
           <a class="btn btn-primary" href="https://github.com/Nimoo27/BunnyZip/releases/latest" target="_blank" rel="noopener">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16"/></svg>
@@ -384,9 +374,20 @@
           <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span class="zh">开源（MIT）</span><span class="en">Open source (MIT)</span></span>
           <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span class="zh">安装包约 30 MB</span><span class="en">~30 MB installer</span></span>
         </div>
-        <div class="hero-shot">
-          <img src="assets/screen-dark-grid.png" width="2240" height="1472" alt="BunnyZip 深色主题界面：网格视图、图片缩略图、压缩信息面板" fetchpriority="high">
+        <div class="hero-demo" id="demo">
+          <div class="demo-frame">
+            <iframe id="demoFrame" src="demo.html" title="BunnyZip 交互演示" allowfullscreen></iframe>
+          </div>
+          <div class="demo-foot">
+            <span class="zh">界面即实机页面，只把文件读写换成模拟数据，纯演示不会动你的文件</span><span class="en">The actual app pages with simulated file data — your files stay untouched</span>
+            <span>·</span>
+            <a href="demo.html" target="_blank" rel="noopener"><span class="zh">新窗口单独打开演示 ↗</span><span class="en">Open the demo in a new tab ↗</span></a>
+          </div>
         </div>
+        <p class="lead">
+          <span class="zh">告别传统压缩软件陈旧繁杂的界面，以现代极简设计呈现：支持深色与浅色主题，布局干净有序，优雅耐看，上手自然。</span>
+          <span class="en">Leave dated, cluttered interfaces behind. A minimal, modern design with dark and light themes — clean, elegant, and natural from the first click.</span>
+        </p>
       </div>
     </section>
 
@@ -506,29 +507,6 @@
               <p><span class="zh">列出失败文件与占用程序；一键重试失败项、继续解压剩余文件，或修复并另存。</span><span class="en">See exactly which files failed and which program is holding them — retry, continue the rest, or repair to a copy.</span></p>
             </div>
           </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- interactive demo -->
-    <section id="demo">
-      <div class="wrap">
-        <div class="sec-head center reveal">
-          <div class="kicker"><span class="zh">交互体验</span><span class="en">Live demo</span></div>
-          <h2><span class="zh">点一点，直接用。</span><span class="en">Try it yourself.</span></h2>
-          <p class="sec-sub">
-            <span class="zh">直接运行软件真实的界面代码，只把文件读写换成模拟数据。可切换主程序界面、压缩、压缩完成、解压、解压完成五种状态，主界面里的智能解压、新建压缩包也会联动到小窗跑进度。深浅主题和图标悬停动画都在，纯演示不会动你的文件。</span>
-            <span class="en">Runs the actual application pages with simulated file data. Switch between the main window, compression, compression done, extraction and extraction done — the smart-extract and new-archive buttons in the main window drive the small windows too. Both themes and icon hover animations work, and your files stay untouched.</span>
-          </p>
-        </div>
-        <div class="demo-frame reveal">
-          <iframe id="demoFrame" src="demo.html" title="BunnyZip 交互演示" allowfullscreen></iframe>
-        </div>
-        <div class="demo-foot reveal">
-          <span class="zh">界面里每个按钮都能点，喜欢的话</span><span class="en">Every button works — like it?</span>
-          <a href="#download"><span class="zh">下载正式版体验全部功能 ↓</span><span class="en">Download the real app ↓</span></a>
-          <span>·</span>
-          <a href="demo.html" target="_blank" rel="noopener"><span class="zh">新窗口单独打开演示 ↗</span><span class="en">Open the demo in a new tab ↗</span></a>
         </div>
       </div>
     </section>

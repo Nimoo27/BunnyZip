@@ -406,12 +406,14 @@
       var slot = null;
       Object.keys(SLOT_PROG).forEach(function (k) { if (SLOT_PROG[k] === pLabel) slot = k; });
       if (slot) S.progState[slot] = (reason === 'min' ? 'min' : 'closed');
-      if (slot && S.tab === slot) {
-        if (reason === 'min') {
-          showEmptyCard('min', t('小窗已最小化', 'Window minimized'), t('进度在后台继续，点击恢复小窗', 'Task continues in background — restore to view'), t('恢复小窗', 'Restore window'));
-        } else {
-          showEmptyCard('closed', t('小窗已关闭', 'Window closed'), t('重新打开以再次播放该过程', 'Reopen to watch the task again'), t('重新打开并重播', 'Reopen and replay'));
-        }
+      if (!slot || S.tab !== slot) return;
+      if (reason === 'min') {
+        showEmptyCard('min', t('小窗已最小化', 'Window minimized'), t('进度在后台继续，点击恢复小窗', 'Task continues in background — restore to view'), t('恢复小窗', 'Restore window'));
+      } else if (reason === 'closed') {
+        // 关闭小窗后回到主程序界面
+        switchTab('main', false);
+      } else {
+        showEmptyCard('closed', t('小窗已关闭', 'Window closed'), t('重新打开以再次播放该过程', 'Reopen to watch the task again'), t('重新打开并重播', 'Reopen and replay'));
       }
     },
     onToast: toast
