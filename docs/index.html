@@ -161,7 +161,7 @@
     .sec-sub{margin:14px 0 0; color:var(--muted); font-size:15.5px; line-height:1.8}
 
     /* features */
-    .features-grid{display:grid; grid-template-columns:repeat(3,1fr); gap:16px}
+    .features-grid{display:grid; grid-template-columns:repeat(2,1fr); gap:16px}
     .feature{
       position:relative; padding:26px 24px 28px; border-radius:20px; border:1px solid var(--line);
       background:linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.018));
@@ -189,7 +189,6 @@
     .shot.span7{grid-column:span 7}
     .shot.span6{grid-column:span 6}
     .shot.span5{grid-column:span 5}
-    .shot.span12{grid-column:span 12}
     .shot-media{
       position:relative; padding:18px 18px 0; overflow:hidden; cursor:zoom-in;
       background:radial-gradient(120% 90% at 50% 0%, rgba(76,141,255,.13), transparent 60%), #0a0d13;
@@ -206,9 +205,6 @@
     .shot-progress .shot-media img{width:100%; max-width:380px; filter:drop-shadow(0 18px 40px rgba(0,0,0,.55))}
     .shot-compact .shot-media{display:flex; align-items:center; justify-content:center; padding:30px 26px 18px}
     .shot-compact .shot-media img{width:100%; max-width:420px; filter:drop-shadow(0 18px 40px rgba(0,0,0,.55))}
-    .shot-wide .shot-media{display:flex; align-items:center; justify-content:center; padding:30px 26px 18px}
-    .shot-wide .shot-media img{width:100%; max-width:560px; filter:drop-shadow(0 18px 40px rgba(0,0,0,.55))}
-    .shot-wide .shot-cap{text-align:center; max-width:680px; margin:0 auto}
     .shot-cap{padding:20px 24px 26px; flex:1}
     .shot-tag{
       display:inline-flex; align-items:center; gap:7px; font-size:11.5px; font-weight:700; letter-spacing:.14em;
@@ -428,20 +424,6 @@
             <h3><span class="zh">一体化文件管理</span><span class="en">All-in-one file management</span></h3>
             <p><span class="zh">内置图片预览、完整性测试、添加/删除文件、修复压缩包、单独解压，不必来回切换文件夹。</span><span class="en">Image previews, integrity tests, add/delete files, archive repair, and per-file extraction — no jumping between folders.</span></p>
           </article>
-          <article class="feature reveal">
-            <div class="f-icon">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 3.5 20h17L12 3.5Z"/><path d="M12 10v4.5"/><path d="M12 17.3v.2"/></svg>
-            </div>
-            <h3><span class="zh">错误提示说清楚</span><span class="en">Clear, actionable errors</span></h3>
-            <p><span class="zh">解压前先预检剩余空间、写入权限与 FAT32 4GB 上限；打不开或缺少分卷时单独弹窗说明；文件被占用会直接指出是哪个程序占着。</span><span class="en">Before extracting, BunnyZip checks free space, write permissions, and the FAT32 4 GB limit. Missing volumes or unreadable archives get a dedicated dialog, and locked files name the program holding them.</span></p>
-          </article>
-          <article class="feature reveal">
-            <div class="f-icon">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.6-3.5M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.6 3.5M20 20v-4h-4"/><path d="m9 12 2 2 4-4"/></svg>
-            </div>
-            <h3><span class="zh">安全的逐文件替换</span><span class="en">Safe file-by-file replacement</span></h3>
-            <p><span class="zh">每个文件先写临时文件再替换目标，个别文件失败不再中断其余文件，已有文件不会被写坏；失败项可一键重试、继续解压或修复另存。</span><span class="en">Each file is written to a temporary file before replacing the target, so one failure never interrupts the rest or corrupts existing files. Retry failed items, continue extracting, or repair to a copy in one click.</span></p>
-          </article>
         </div>
       </div>
     </section>
@@ -493,16 +475,6 @@
               <div class="shot-tag"><span class="zh">信息</span><span class="en">Details</span></div>
               <h3><span class="zh">文件与压缩信息，一目了然</span><span class="en">Files and archive info at a glance</span></h3>
               <p><span class="zh">文件列表、压缩率与详细信息分区清晰，浏览长列表不杂乱。</span><span class="en">File list, compression ratio, and details in clear sections — easy on long lists.</span></p>
-            </div>
-          </article>
-          <article class="shot span12 shot-wide reveal">
-            <div class="shot-media" data-zoom="assets/screen-result.png" data-alt="BunnyZip 解压结果页：6 个文件正被占用">
-              <img src="assets/screen-result.png" width="1210" height="770" loading="lazy" alt="BunnyZip 解压结果页：6 个文件正被占用">
-            </div>
-            <div class="shot-cap">
-              <div class="shot-tag"><span class="zh">结果</span><span class="en">Results</span></div>
-              <h3><span class="zh">失败的文件，还能接着处理</span><span class="en">Failed files? Pick up right where you left off</span></h3>
-              <p><span class="zh">列出失败文件与占用程序；一键重试失败项、继续解压剩余文件，或修复并另存。</span><span class="en">See exactly which files failed and which program is holding them — retry, continue the rest, or repair to a copy.</span></p>
             </div>
           </article>
         </div>
