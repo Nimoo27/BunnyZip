@@ -1,9 +1,9 @@
 {
-  "version": "0.3.15-beta",
-  "url": "https://github.com/Nimoo27/BunnyZip/releases/tag/v0.3.15-beta",
-  "notes": "更新内容\n\n- 全新错误与结果提示：解压前预检（空间不足、FAT32 4GB 上限、无权限、位置不可用），打不开压缩包或缺少分卷时单独弹窗说明\n- 解压/测试结果页：文件被占用或失败时列出具体文件与占用程序，可直接重试失败项、继续解压或修复并另存\n- 解压改用逐文件临时文件替换，个别文件失败不再中断其余文件，已有文件不会被写坏；取消、测试通过也有明确结果页\n- 版本号更新为 0.3.15-beta\n\n安装包\n\n- BunnyZip-Setup-0.3.15-beta.exe（Windows 10 / 11 x64，约 29.5 MB）",
-  "asset_url": "https://github.com/Nimoo27/BunnyZip/releases/download/v0.3.15-beta/BunnyZip-Setup-0.3.15-beta.exe",
-  "asset_name": "BunnyZip-Setup-0.3.15-beta.exe",
-  "asset_size": 30964455,
-  "sha256": "36c398818c5a0a97f3972ad8ad4f68905defbf1ac76dcaa2abed6703efeeae39"
+  "version": "0.3.16-beta",
+  "url": "https://github.com/Nimoo27/BunnyZip/releases/tag/v0.3.16-beta",
+  "notes": "更新内容\n\n- 错误弹窗改为磨砂玻璃外观，可拖动窗口\n- 版本号更新为 0.3.16-beta\n\n安装包\n\n- BunnyZip-Setup-0.3.16-beta.exe（Windows 10 / 11 x64，约 29.5 MB）",
+  "asset_url": "https://github.com/Nimoo27/BunnyZip/releases/download/v0.3.16-beta/BunnyZip-Setup-0.3.16-beta.exe",
+  "asset_name": "BunnyZip-Setup-0.3.16-beta.exe",
+  "asset_size": 30966405,
+  "sha256": "50dc30fd464b506fdcd813fb8a825acfb4ac065b608e4dbe6f30d44cf22b9612"
 }

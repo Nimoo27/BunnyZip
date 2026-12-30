@@ -5,8 +5,8 @@
   python tools/update_manifest.py <版本号> <安装包路径> [说明文本文件]
 
 示例：
-  python tools/update_manifest.py 0.3.15-beta BunnyZip/BunnyZip-Setup-0.3.15-beta.exe
-  python tools/update_manifest.py 0.3.15-beta BunnyZip/BunnyZip-Setup-0.3.15-beta.exe notes.txt
+  python tools/update_manifest.py 0.3.16-beta BunnyZip/BunnyZip-Setup-0.3.16-beta.exe
+  python tools/update_manifest.py 0.3.16-beta BunnyZip/BunnyZip-Setup-0.3.16-beta.exe notes.txt
 
 每次发版后运行一次并提交 docs/update/latest.json：
   - jsDelivr / raw.githubusercontent 会直接提供该清单，App 在 GitHub API 限额时用它完成一键更新。

@@ -2071,12 +2071,13 @@ fn menu_lab_windows(app: AppHandle) -> Vec<serde_json::Value> {
             !progress.is_empty(),
             progress.iter().any(|l| vis(l)),
         ),
+        devmode_window_item("errwin", "错误弹窗（错误 / 提示小窗）", has("errwin"), vis("errwin")),
         devmode_window_item("menupop", "菜单小窗 1（主菜单 / 右键菜单）", has("menupop"), vis("menupop")),
         devmode_window_item("menupop2", "菜单小窗 2（子菜单）", has("menupop2"), vis("menupop2")),
     ];
     // 其它尚未归类的新窗口也一并列出，方便调试
     for l in &all {
-        if matches!(l.as_str(), "main" | "dlg" | "dlg-sub" | "menulab")
+        if matches!(l.as_str(), "main" | "dlg" | "dlg-sub" | "menulab" | "errwin")
             || l.starts_with("progress-")
             || l.starts_with("menupop")
         {
@@ -2201,6 +2202,77 @@ async fn menu_lab_demo_progress(
     Ok(label)
 }
 
+/// 开发者模式：弹出错误小窗示例（A 组「磁盘空间不足」），方便单独调错误小窗的磨砂参数
+#[tauri::command]
+async fn menu_lab_demo_error(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    kind: Option<String>,
+) -> Result<String, String> {
+    if !cfg!(feature = "devmode") {
+        return Err("开发者模式未启用".into());
+    }
+    let dark = state.glass_theme.lock().unwrap().as_str() != "light";
+    let gb: u64 = 1024 * 1024 * 1024;
+    let mb: u64 = 1024 * 1024;
+    let theme = if dark { "dark" } else { "light" };
+    let kind = kind.unwrap_or_else(|| "space".to_string());
+    let payload = match kind.as_str() {
+        "fat32" => serde_json::json!({
+            "kind": "fat32",
+            "dest": "E:\\移动硬盘\\项目资料",
+            "files": [
+                { "name": "纪录片原片_4K.mov", "size": 12 * gb + 640 * mb },
+                { "name": "系统镜像_2026.iso", "size": 5 * gb + 820 * mb },
+                { "name": "项目备份_全量.tibx", "size": 6 * gb + 210 * mb },
+                { "name": "设计源文件归档.psd", "size": 4 * gb + 380 * mb },
+                { "name": "现场多机位素材.mxf", "size": 8 * gb + 120 * mb },
+                { "name": "数据库快照.bak", "size": 4 * gb + 72 * mb },
+            ],
+            "msg": "文件超过目标磁盘的大小上限",
+            "theme": theme,
+        }),
+        "noperm" => serde_json::json!({
+            "kind": "noperm",
+            "dest": "C:\\Program Files\\BunnyZip",
+            "msg": "没有写入权限",
+            "theme": theme,
+        }),
+        "nodest" => serde_json::json!({
+            "kind": "nodest",
+            "dest": "F:\\备份\\项目资料",
+            "msg": "目标位置不可用",
+            "theme": theme,
+        }),
+        "missing_volume" => serde_json::json!({
+            "kind": "missing_volume",
+            "path": "D:\\Downloads\\项目资料\\设计归档.7z.002",
+            "missing": "设计归档.7z.001",
+            "msg": "缺少分卷 设计归档.7z.001",
+            "theme": theme,
+        }),
+        "openfail" => serde_json::json!({
+            "kind": "openfail",
+            "path": "D:\\Downloads\\项目资料\\设计归档.zip",
+            "name": "设计归档.zip",
+            "meta": "7z · 归档头部损坏，无法读取文件列表",
+            "msg": "无法打开这个压缩包",
+            "theme": theme,
+        }),
+        _ => serde_json::json!({
+            "kind": "space",
+            "dest": "D:\\Downloads\\项目资料",
+            "need": 6 * gb + 200 * mb,
+            "free": 3 * gb + 200 * mb,
+            "lack": 3 * gb,
+            "msg": "目标磁盘空间不足",
+            "theme": theme,
+        }),
+    };
+    error_open(app, state, payload).await?;
+    Ok("errwin".into())
+}
+
 /// 开发者模式：实时设置/恢复所有独立窗口的系统亚克力底色（RGB + 不透明度 A）。
 /// 一次调用即应用到主窗、弹窗、二级弹窗、菜单小窗和当前所有进度窗，后续窗口重建/切主题也保持该预览值。
 #[tauri::command]
@@ -2211,7 +2283,7 @@ fn window_glass_lab(app: AppHandle, state: State<AppState>, r: u8, g: u8, b: u8,
     let a8 = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
     *state.glass_custom.lock().unwrap() = if enabled { Some((r, g, b, a8)) } else { None };
     let dark = state.glass_theme.lock().unwrap().as_str() != "light";
-    for l in ["main", "dlg", "dlg-sub", "menupop", "menupop2"] {
+    for l in ["main", "dlg", "dlg-sub", "menupop", "menupop2", "errwin"] {
         apply_window_glass_to(&app, l, dark);
     }
     let labels: Vec<String> = state.tasks.lock().unwrap().keys().cloned().collect();
@@ -5197,6 +5269,7 @@ fn main() {
             menu_lab_open_window,
             menu_lab_focus_window,
             menu_lab_demo_progress,
+            menu_lab_demo_error,
             window_glass_lab,
             window_shape_lab,
             take_launch_action,

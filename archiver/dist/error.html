@@ -678,10 +678,12 @@ html,body{ background:transparent !important; margin:0 !important; padding:0 !im
 body{ width:100%; }
 #root{ width:100%; }
 .stage{ padding:0 !important; border:none !important; background:transparent !important; min-height:0 !important; border-radius:0 !important; box-shadow:none !important; display:block !important; }
-.dialog{ width:100% !important; margin:0 !important; }
-html[data-theme="dark"] .dialog{ background:rgba(30,31,36,.86); }
-html[data-theme="light"] .dialog{ background:rgba(250,250,252,.78); }
+/* 整窗即磨砂卡片：页面底色只叠一层淡色（深 40% / 浅 48%），系统亚克力（整窗模糊 + 40% tint）从下面透出来 */
+.dialog{ width:100% !important; margin:0 !important; border-radius:4px !important; }
+html[data-theme="dark"] .dialog{ background:rgba(30,31,36,.40); }
+html[data-theme="light"] .dialog{ background:rgba(250,250,252,.48); }
 .dialog code, .dialog .loc-line code{ user-select:text; -webkit-user-select:text; }
+body.err-dragging, body.err-dragging *{ cursor:grabbing !important; }
 </style>
 </head>
 <body>
@@ -821,6 +823,80 @@ html[data-theme="light"] .dialog{ background:rgba(250,250,252,.78); }
   let fitRaf = 0;
   function scheduleFit(){ if (!fitRaf) fitRaf = requestAnimationFrame(fit); }
 
+  // 整窗拖拽：除按钮、链接、可选中文本与滚动条外，卡片任意位置都可拖动窗口
+  (function initDrag(){
+    if (!T || !T.window || !T.window.getCurrentWindow) return;
+    const win = T.window.getCurrentWindow();
+    const PosCtor = T.window.PhysicalPosition;
+    const capEl = document.documentElement;
+    const IGNORE = 'button, a, input, select, textarea, code';
+    let drag = null;
+    function stopDrag(){
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      document.body.classList.remove('err-dragging');
+      if (d.raf) cancelAnimationFrame(d.raf);
+      try {
+        if (capEl.hasPointerCapture && capEl.hasPointerCapture(d.pointerId)) capEl.releasePointerCapture(d.pointerId);
+      } catch (e) {}
+    }
+    function hitScrollbar(x, y, node){
+      if (!node) return false;
+      const r = node.getBoundingClientRect();
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom) return false;
+      return node.scrollHeight > node.clientHeight + 1 && x >= r.right - 10;
+    }
+    document.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.isPrimary === false) return;
+      const t = e.target;
+      if (t && t.closest && t.closest(IGNORE)) return;
+      const card = root.querySelector('.dialog');
+      if (!card) return;
+      if (hitScrollbar(e.clientX, e.clientY, card)) return;
+      if (t && t.closest && hitScrollbar(e.clientX, e.clientY, t.closest('.simple-card.scroll-list'))) return;
+      stopDrag();
+      const d = {
+        pointerId: e.pointerId,
+        sx: e.screenX, sy: e.screenY,
+        nx: e.screenX, ny: e.screenY,
+        base: null,
+        dpr: window.devicePixelRatio || 1,
+        raf: 0,
+      };
+      drag = d;
+      document.body.classList.add('err-dragging');
+      try { capEl.setPointerCapture(e.pointerId); } catch (err) {}
+      if (e.cancelable) e.preventDefault();
+      win.outerPosition().then(pos => {
+        if (drag !== d) return;
+        d.base = { x: pos.x, y: pos.y };
+        d.dpr = window.devicePixelRatio || 1;
+      }).catch(() => { if (drag === d) stopDrag(); });
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      if ((e.buttons & 1) === 0){ stopDrag(); return; }
+      const d = drag;
+      d.nx = e.screenX; d.ny = e.screenY;
+      if (!d.base || d.raf) return;
+      d.raf = requestAnimationFrame(() => {
+        d.raf = 0;
+        if (drag !== d || !d.base) return;
+        const dpr = d.dpr || window.devicePixelRatio || 1;
+        const x = Math.round(d.base.x + (d.nx - d.sx) * dpr);
+        const y = Math.round(d.base.y + (d.ny - d.sy) * dpr);
+        const pos = PosCtor ? new PosCtor(x, y) : { x, y };
+        Promise.resolve(win.setPosition(pos)).catch(() => {});
+      });
+    });
+    window.addEventListener('pointerup', stopDrag);
+    window.addEventListener('pointercancel', stopDrag);
+    capEl.addEventListener('lostpointercapture', stopDrag);
+    window.addEventListener('blur', stopDrag);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) stopDrag(); });
+  })();
+
   root.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
@@ -839,5 +915,214 @@ html[data-theme="light"] .dialog{ background:rgba(250,250,252,.78); }
   if (invoke) invoke('error_state').then((p) => { if (p && p.kind) { if (p.theme) setTheme(p.theme); render(p); } }).catch(() => {});
 })();
 </script>
+<!-- BZ_DEV_START -->
+<script>
+/* 开发者模式接收端（错误弹窗 errwin）：单独调错误小窗卡片的磨砂底色 / 模糊 / 圆角；未启用开发者模式/发布包不加载 */
+(function(){
+  var tw = window.__TAURI__;
+  if (!tw || !tw.core) return;
+  function start(){
+    if (window.__devLabClient) return;
+    window.__devLabClient = true;
+    var myLabel = 'errwin';
+    try { myLabel = tw.window.getCurrentWindow().label || 'errwin'; } catch (e) {}
+    var TP_KEY = '__bzMenuLabTargetsV1';
+    var LS_KEY = '__bzMenuLabParamsV1';
+    /* 固化默认（与上面 .dialog 的 CSS 默认一致）：深 40% 炭黑 / 浅 48% 白，模糊 22px 饱和 140% */
+    var DEFAULTS = {
+      dark:  { r:30,  g:31,  b:36,  a:0.40, bl:22, st:140, bd:0.00, rd:4, sh:1.0 },
+      light: { r:250, g:250, b:252, a:0.48, bl:22, st:140, bd:0.00, rd:4, sh:1.0 }
+    };
+    function snapRd(v){ v = +v || 0; return v < 2 ? 0 : (v < 6 ? 4 : 8); }
+    var lastShape = -1;
+    function applyShape(rd){
+      var s = snapRd(rd);
+      if (s === lastShape) return;
+      lastShape = s;
+      try { tw.core.invoke('window_shape_lab', { label: myLabel, rd: s }); } catch (e) {}
+    }
+    function clone(o){ return JSON.parse(JSON.stringify(o)); }
+    function loadTP(){ try { var t = JSON.parse(localStorage.getItem(TP_KEY) || '{}'); return (t && typeof t === 'object') ? t : {}; } catch (e) { return {}; } }
+    function saveTP(tp){ try { localStorage.setItem(TP_KEY, JSON.stringify(tp)); } catch (e) {} }
+    function loadGlobal(){
+      try {
+        var raw = localStorage.getItem(LS_KEY);
+        if (!raw) return null;
+        var j = JSON.parse(raw) || {};
+        return {
+          dark: Object.assign(clone(DEFAULTS.dark), j.dark || {}),
+          light: Object.assign(clone(DEFAULTS.light), j.light || {})
+        };
+      } catch (e) { return null; }
+    }
+    function saveGlobal(p){
+      try {
+        localStorage.setItem(LS_KEY, JSON.stringify({
+          dark: Object.assign(clone(DEFAULTS.dark), p.dark || {}),
+          light: Object.assign(clone(DEFAULTS.light), p.light || {})
+        }));
+      } catch (e) {}
+    }
+    function bgStr(c){ return 'rgba(' + c.r + ',' + c.g + ',' + c.b + ',' + (+c.a).toFixed(2) + ')'; }
+    function shadowFor(t, c){
+      var k = c.sh;
+      if (t === 'dark'){
+        return '0 ' + (7.2*k).toFixed(1) + 'px ' + (18*k).toFixed(1) + 'px rgba(0,0,0,' + (0.28*k).toFixed(3) + '), 0 ' +
+               (1.2*k).toFixed(1) + 'px ' + (3.6*k).toFixed(1) + 'px rgba(0,0,0,' + (0.18*k).toFixed(3) + ')';
+      }
+      return '0 ' + (13.2*k).toFixed(1) + 'px ' + (39.6*k).toFixed(1) + 'px rgba(15,23,42,' + (0.198*k).toFixed(3) + '), 0 ' +
+             (3.3*k).toFixed(1) + 'px ' + (9.9*k).toFixed(1) + 'px rgba(15,23,42,' + (0.099*k).toFixed(3) + ')';
+    }
+    /* ---------- 卡片层（底色 / 模糊 / 描边 / 圆角 / 阴影）：写进独立 style 标签，重渲染不丢 ---------- */
+    var styleEl = null;
+    function ensureStyle(id, head){
+      var el = document.getElementById(id);
+      if (!el){
+        el = document.createElement('style');
+        el.id = id;
+        (head ? (document.head || document.documentElement) : (document.body || document.documentElement)).appendChild(el);
+      }
+      return el;
+    }
+    function curTheme(){ return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'; }
+    function apply(){
+      styleEl = ensureStyle('__bzErrStyle', true);
+      var tp = loadTP();
+      var pair = tp[myLabel] || loadGlobal();
+      if (!pair){ styleEl.textContent = ''; applyShape(4); return; }
+      var css = '';
+      ['dark','light'].forEach(function(th){
+        var c = Object.assign(clone(DEFAULTS[th]), pair[th] || {});
+        /* 描边在固化默认（深 0.18 / 浅 0.11）上叠加 bd，和主窗 --win-border 的处理一致 */
+        var bd = Math.min(1, (th === 'dark' ? 0.18 : 0.11) + (+c.bd || 0)).toFixed(2);
+        css += 'html[data-theme="' + th + '"] .dialog{' +
+          'background:' + bgStr(c) + ' !important;' +
+          '-webkit-backdrop-filter:blur(' + c.bl + 'px) saturate(' + c.st + '%) !important;' +
+          'backdrop-filter:blur(' + c.bl + 'px) saturate(' + c.st + '%) !important;' +
+          'border:1px solid ' + (th === 'dark' ? 'rgba(255,255,255,' : 'rgba(15,23,42,') + bd + ') !important;' +
+          'border-radius:' + snapRd(c.rd) + 'px !important;' +
+          'box-shadow:' + shadowFor(th, c) + ' !important;}\n';
+      });
+      styleEl.textContent = css;
+      var cur = pair[curTheme()] || DEFAULTS[curTheme()];
+      applyShape(cur.rd);
+    }
+    /* ---------- 内部层（内块白底 / 次级块 / 按钮输入 / 文字对比） ---------- */
+    var LY_KEY = '__bzMenuLabLayersV1';
+    var LDEF = { dark: { ic:1, is:1, ib:1, it:0 }, light: { ic:1, is:1, ib:1, it:0 } };
+    var LCOL = {
+      dark:  { inner:[255,255,255,.055], soft:[255,255,255,.05], foot:[8,11,18,.26], btn:[255,255,255,.06], btnH:[255,255,255,.12], hover:[255,255,255,.06], text:['#eceef2','#a2a8b2','#7d838d'] },
+      light: { inner:[255,255,255,.78],  soft:[255,255,255,.62], foot:[255,255,255,.46], btn:[255,255,255,1],   btnH:[237,240,245,1],    hover:[0,0,0,.05],         text:['#15171c','#4b5260','#6f7784'] }
+    };
+    function loadLY(){ try { var j = JSON.parse(localStorage.getItem(LY_KEY) || 'null'); return (j && typeof j === 'object') ? j : null; } catch (e) { return null; } }
+    function effLY(){
+      var ly = loadLY(); if (!ly) return null;
+      var t = ly.t || {};
+      return t[myLabel] || ly.all || null;
+    }
+    function mixHex(hex, tgt, k){
+      var n = parseInt(hex.slice(1), 16);
+      var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+      function m(c, t){ return Math.round(c + (t - c) * k); }
+      return 'rgb(' + m(r, tgt[0]) + ',' + m(g, tgt[1]) + ',' + m(b, tgt[2]) + ')';
+    }
+    function applyLayers(){
+      var el = ensureStyle('__bzLayerStyle', false);
+      var pair = effLY();
+      if (!pair){ el.textContent = ''; return; }
+      function cl(v){ return Math.max(0, Math.min(1, v)); }
+      function rgba(c, k){ return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + cl(c[3] * k).toFixed(3) + ')'; }
+      var css = '';
+      ['dark','light'].forEach(function(th){
+        var v = Object.assign({}, LDEF[th], pair[th] || {});
+        var b = LCOL[th];
+        var sel = 'html[data-theme="' + th + '"]';
+        css += sel + '{' +
+          '--dlg-inner:' + rgba(b.inner, v.ic) + ';' +
+          '--dlg-soft:' + rgba(b.soft, v.is) + ';' +
+          '--dlg-foot:' + rgba(b.foot, v.is) + ';' +
+          '--dlg-btn:' + rgba(b.btn, v.ib) + ';' +
+          '--dlg-btn-hover:' + rgba(b.btnH, v.ib) + ';' +
+          '--dlg-hover:' + rgba(b.hover, v.ib) + ';' +
+          '}\n';
+        css += sel + ' .dialog .simple-card{ background: var(--dlg-inner) !important; }\n';
+        css += sel + ' .dialog .loc-line{ background: var(--dlg-soft) !important; }\n';
+        css += sel + ' .dialog > .foot{ background: var(--dlg-foot) !important; }\n';
+        css += sel + ' .dialog .btn:not(.primary){ background: var(--dlg-btn) !important; }\n';
+        css += sel + ' .dialog .btn:not(.primary):hover{ background: var(--dlg-btn-hover) !important; }\n';
+        css += sel + ' .dialog .dlg-close:hover, html[data-theme="' + th + '"] .dialog .link:hover{ background: var(--dlg-hover) !important; }\n';
+        if (v.it > 1e-3){
+          var tgt = th === 'dark' ? [255,255,255] : [0,0,0];
+          var k = cl(v.it) * .5;
+          css += sel + '{--text:' + mixHex(b.text[0], tgt, k) + ';--text-2:' + mixHex(b.text[1], tgt, k) + ';--text-3:' + mixHex(b.text[2], tgt, k) + ';}\n';
+        }
+      });
+      el.textContent = css;
+    }
+    function onLyMsg(p){
+      try {
+        var ly = JSON.parse(localStorage.getItem(LY_KEY) || 'null') || {};
+        ly.t = ly.t || {};
+        if (p.scope === 'clearTargets'){ ly.t = {}; }
+        else if (p.scope === 'label' && p.remove){ if (p.target) delete ly.t[p.target]; }
+        else if (p.scope === 'all' && p.pair){ ly.all = clone(p.pair); }
+        else if (p.scope === 'label' && p.target && p.pair){ ly.t[p.target] = clone(p.pair); }
+        localStorage.setItem(LY_KEY, JSON.stringify(ly));
+      } catch (e) {}
+      applyLayers();
+    }
+    function report(){
+      var card = document.querySelector('#root .dialog');
+      if (!card) return;
+      var cs = getComputedStyle(card);
+      try {
+        tw.core.invoke('menu_lab_broadcast', { payload: {
+          kind: 'probeBack', from: myLabel, t: Date.now(),
+          theme: curTheme(),
+          bf: cs.backdropFilter || cs.webkitBackdropFilter || 'none',
+          bg: cs.backgroundColor || ''
+        }}).catch(function(){});
+      } catch (e) {}
+    }
+    try {
+      tw.event.listen('menu-lab-sync', function(e){
+        var p = e && e.payload;
+        if (!p || typeof p !== 'object' || p.kind === 'probeBack') return;
+        if (p.kind === 'state'){
+          if (p.theme === 'dark' || p.theme === 'light') document.documentElement.dataset.theme = p.theme;
+          return;
+        }
+        if (p.kind === 'params'){
+          var tp = loadTP();
+          if (p.scope === 'label' && p.target && p.pair){ tp[p.target] = clone(p.pair); saveTP(tp); }
+          else if (p.scope === 'label' && p.target && p.remove){ delete tp[p.target]; saveTP(tp); }
+          else if (p.scope === 'all'){ saveGlobal(p); }
+          else if (p.scope === 'clearTargets'){ saveTP({}); }
+          apply();
+        } else if (p.kind === 'reset'){
+          try { localStorage.removeItem(TP_KEY); localStorage.removeItem(LS_KEY); localStorage.removeItem(LY_KEY); } catch (e) {}
+          apply();
+          applyLayers();
+        } else if (p.kind === 'layers'){
+          onLyMsg(p);
+        } else if (p.kind === 'probeReq'){
+          report();
+        }
+      });
+      tw.event.listen('app-theme', function(){ setTimeout(apply, 0); setTimeout(applyLayers, 0); });
+      window.addEventListener('storage', function(e){ if (e.key === LY_KEY || e.key === null) applyLayers(); });
+    } catch (e) {}
+    try {
+      new MutationObserver(function(){ apply(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    } catch (e) {}
+    apply();
+    applyLayers();
+  }
+  try {
+    tw.core.invoke('devmode_enabled').then(function(on){ if (on) start(); }).catch(function(){});
+  } catch (e) {}
+})();
+</script>
+<!-- BZ_DEV_END -->
 </body>
 </html>

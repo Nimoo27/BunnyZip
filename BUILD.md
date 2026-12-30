@@ -534,3 +534,12 @@ cargo test --release --bin bunnyzip update::tests::compares_versions
   - `index.html`：`parseBzErr / showErrorDialog / onUiAction / lastExtractJob`；`runExtract` 在开进度窗前调 `preflight_extract`（失败→`error_open` 弹 A 组弹窗、不写盘），catch 中 BZERR 透传 `ui` 给进度窗；`testArchive` 成功 → `ui.test_ok`，BZERR → `ui`；`openPath` 失败时 `diagnose_open_failure` → A3/A4 弹窗；主窗监听 `ui-action` 分发 open_folder / reselect / repair / change_dest / recheck / retry_extract / continue_extract。
 - **自测**：Rust `cargo test --features custom-protocol -- --skip open_and_extract` → 23 passed / 6 ignored（旧 `open_and_extract` 依赖缺失的 `_tmp/test.7z`，与本轮无关）；Playwright + mock `__TAURI__`（工作区 `_tmp/`）：`test_error_win.py`（error.html 全过）、`test_progress_fail.py`（progress.html 44 项全过）、`test_index_wiring.py`（index.html 30 项全过）。
 - **打包**：0.3.14-beta → **0.3.15-beta**（`0.3.15.0`），16 处同步 + 安装界面预览稿并 `bake_ui.py` 重烘；`build_release.py --inno` → `BunnyZip/BunnyZip.exe` 51,329,024 B、`BunnyZip-Setup-0.3.15-beta.exe` 30,964,455 B（sha256 36c39881…）；旧 0.3.14 包备份 `_tmp/archive/old_installers/BunnyZip-Setup-0.3.14-beta-20261230.exe`；`latest.json` 已更新；未推 Git（等确认）。
+
+
+## 0.3.16-beta 错误弹窗磨砂外观与拖动（2026-12-30）
+
+- **错误弹窗磨砂**（`archiver/dist/error.html`）：`.dialog` 背景深 `rgba(30,31,36,.40)` / 浅 `rgba(250,250,252,.48)`、圆角 4px（对齐 DWM ROUNDSMALL），`backdrop-filter: blur(22px) saturate(140%)`，叠在系统亚克力（`apply_window_glass_to` 含 errwin）上。
+- **错误弹窗可拖动**：整窗指针拖动（`outerPosition/setPosition`），排除按钮/链接/输入框/`code` 可划选文字/滚动条；拖动时 `body.err-dragging`。
+- **开发者模式错误预览**：`menu_lab_demo_error(kind)` 支持 6 种错误（space/fat32/noperm/nodest/missing_volume/openfail）；`menulab.html` 增「错误类型」chips 行（`#errKindRow`，仅选中 errwin 显示，记住上次类型）；`error.html` 增 BZ_DEV 接收端（`errwin` label、`__bzErrStyle`、内部层、`window_shape_lab`、`probeBack`）；`menulab.html` `BAKED_TP.errwin`。
+- **打包**：0.3.15-beta → **0.3.16-beta**（`0.3.16.0`），16 处同步 + 安装界面预览稿并 `bake_ui.py` 重烘；`build_release.py --inno` → `BunnyZip/BunnyZip.exe` 51,405,824 B、`BunnyZip-Setup-0.3.16-beta.exe` 30,966,405 B（sha256 50dc30fd…）；旧 0.3.15 包备份 `_tmp/archive/old_installers/BunnyZip-Setup-0.3.15-beta-20261230.exe`；`latest.json` 已更新。
+- **官网截图**：壁纸+亚克力磨砂合成 6 张（screen-dark-grid / light-grid / dark-list / encrypt / progress / result），展示区移除错误弹窗截图，结果页改整宽卡（`shot-wide`/`span12`）；`docs/assets/screen-error.png` 删除。

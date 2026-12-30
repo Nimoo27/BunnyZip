@@ -65,6 +65,8 @@
 
   .row-btns { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
   .row-btns .btn { flex: 1; }
+  .err-kinds .btn { flex: 0 0 auto; height: 25px; padding: 0 7px; font-size: 11px; }
+  .err-kinds .btn.on { background: rgba(88,166,255,0.24); border-color: rgba(88,166,255,0.55); color: #a8d4ff; }
   .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
   .grid-2 .btn { width: 100%; }
 
@@ -125,6 +127,14 @@
         <button class="btn" id="btnFocusWin">把选中窗口提到前面</button>
       </div>
       <div class="hint" id="targetHint"></div>
+      <div class="row-btns err-kinds" id="errKindRow" style="display:none">
+        <button class="btn" data-eerr="space">空间不足</button>
+        <button class="btn" data-eerr="fat32">FAT32 超限</button>
+        <button class="btn" data-eerr="noperm">无写入权限</button>
+        <button class="btn" data-eerr="nodest">目标不可用</button>
+        <button class="btn" data-eerr="missing_volume">缺少分卷</button>
+        <button class="btn" data-eerr="openfail">压缩包损坏</button>
+      </div>
       <div class="row-btns" id="targetBtns" style="display:none">
         <button class="btn primary" id="btnApplyToAll">把此套应用到全部窗口</button>
         <button class="btn" id="btnClearTarget">取消此窗单独设置</button>
@@ -283,7 +293,8 @@
     main:      { dark: { a: 0.73 }, light: { a: 0.28 } },
     dlg:       { dark: { a: 0.40 }, light: { a: 0.00 } },
     'dlg-sub': { dark: { a: 0.31 }, light: { a: 0.11 } },
-    progress:  { dark: { a: 0.10 }, light: { a: 0.24 } }
+    progress:  { dark: { a: 0.10 }, light: { a: 0.24 } },
+    errwin:    { dark: { r: 30, g: 31, b: 36, a: 0.40, bl: 22, st: 140 }, light: { r: 250, g: 250, b: 252, a: 0.48, bl: 22, st: 140 } }
   };
   function bakedFor(t){
     const o = BAKED_TP[t] || {};
@@ -337,6 +348,8 @@
   /* 默认调参目标跟随软件当前的深浅主题 */
   let curTab = appThemeNow();
   let editTarget = 'all';
+  let errKind = 'space';
+  const ERR_KIND_NAMES = { space: '磁盘空间不足', fat32: 'FAT32 超 4GB 上限', noperm: '没有写入权限', nodest: '目标位置不可用', missing_volume: '缺少分卷', openfail: '压缩包无法打开' };
   let seqCounter = 0;
   let alwaysOnTop = true;
   const liveMap = {};
@@ -456,19 +469,25 @@
   function targetExtra(t){
     var wg = '<br>整窗系统亚克力层（透出桌面的模糊底）的透明在第④区「窗口本身的亚克力底色」调；内部白底块 / 按钮 / 文字对比在第⑤区「内部层」调。';
     if (t === 'progress') return '<br>进度小窗这里调的是卡片本身磨砂（未单独设置时跟随“全部窗口”统一联动）。' + wg;
+    if (t === 'errwin') return '<br>错误小窗这里调的是整张错误卡片的底色 / 不透明度 / 模糊强度 / 圆角（未单独设置时跟随“全部窗口”统一联动）。' + wg;
     if (t === 'menupop' || t === 'menupop2') return '<br>菜单小窗调的是系统亚克力之上的边框 / 圆角 / 底色叠加（未单独设置时跟随“全部窗口”统一联动）。' + wg;
     return '<br>这里调的是该窗口页面卡片层的底色 / 不透明度 / 模糊强度与窗口圆角（圆角由系统三档 0/4/8 统一到窗口外轮廓，所有窗口都生效）。' + wg;
   }
   function renderTargetHint(){
     const hasInd = editTarget !== 'all' && (!!TP[editTarget] || !!(LY.t && LY.t[editTarget]));
     $('#targetBtns').style.display = editTarget === 'all' ? 'none' : 'flex';
+    const ek = $('#errKindRow');
+    ek.style.display = editTarget === 'errwin' ? 'flex' : 'none';
+    if (editTarget === 'errwin'){
+      ek.querySelectorAll('.btn').forEach(b => b.classList.toggle('on', b.dataset.eerr === errKind));
+    }
     const tname = editTarget === 'all' ? '' : (winTitles[editTarget] || editTarget) + ' (' + editTarget + ')';
     if (editTarget === 'all'){
       const ov = Object.keys(TP).length;
       const ovTxt = ov
         ? '<br>当前有 <strong>' + ov + '</strong> 个窗口单独设置过参数；在这里拖动任意滑块会自动清除它们，让全部窗口统一跟随这套参数。'
         : '';
-      $('#targetHint').innerHTML = '当前为<b>统一联动</b>：第③区拖动会同时改所有窗口（主窗 / 弹窗 / 进度小窗 / 菜单小窗）的外壳层磨砂，第⑤区会同时改所有窗口的内部白底块 / 按钮 / 文字。<br>整窗系统亚克力层在第④区调；想单独调某一个窗口，在上面下拉框里选它的名字即可。' + ovTxt;
+      $('#targetHint').innerHTML = '当前为<b>统一联动</b>：第③区拖动会同时改所有窗口（主窗 / 弹窗 / 进度小窗 / 错误小窗 / 菜单小窗）的外壳层磨砂，第⑤区会同时改所有窗口的内部白底块 / 按钮 / 文字。<br>整窗系统亚克力层在第④区调；想单独调某一个窗口，在上面下拉框里选它的名字即可。' + ovTxt;
     } else if (hasInd){
       $('#targetHint').innerHTML = '正在为 <strong>' + tname + '</strong> 单独调参（已覆盖全局参数，其它窗口不受影响）。' + targetExtra(editTarget);
     } else {
@@ -499,6 +518,7 @@
     if (lb === 'dlg') return '弹窗窗口（设置 / 提示等）';
     if (lb === 'dlg-sub') return '二级弹窗（文件关联等）';
     if (lb === 'progress' || (lb && lb.indexOf('progress-') === 0)) return '进度小窗';
+    if (lb === 'errwin') return '错误弹窗（错误 / 提示小窗）';
     if (lb === 'menupop') return '菜单小窗 1（主菜单 / 右键菜单）';
     if (lb === 'menupop2') return '菜单小窗 2（子菜单）';
     return fallback || ('窗口 ' + lb);
@@ -551,6 +571,7 @@
 
   /* 选中某个窗口时默认把它弹出来，方便边看边调：
      dlg → 设置弹窗；dlg-sub → 文件关联二级弹窗；progress → 进度小窗（已有则聚焦，没有就建一个示例压缩任务）；
+     errwin → 错误小窗（示例「磁盘空间不足」）；
      menupop → 主菜单（编辑菜单）；menupop2 → 子菜单（视图 → 列设置）。返回是否已处理。 */
   function popupTarget(t){
     if (!t || t === 'all' || t === 'main') return false;
@@ -570,6 +591,12 @@
       invoke('menu_lab_demo_progress')
         .then(lb => notify('已弹出进度小窗 ' + (lb || 'progress') + '（示例压缩任务）'))
         .catch(e => notify('打开进度小窗失败：' + e));
+      return true;
+    }
+    if (t === 'errwin'){
+      invoke('menu_lab_demo_error', { kind: errKind })
+        .then(() => notify('已弹出错误小窗（示例：' + (ERR_KIND_NAMES[errKind] || errKind) + '）'))
+        .catch(e => notify('打开错误小窗失败：' + e));
       return true;
     }
     if (t === 'menupop'){
@@ -601,6 +628,15 @@
     }
   });
   $('#btnRefreshWins').addEventListener('click', refreshWinList);
+  $('#errKindRow').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-eerr]');
+    if (!btn) return;
+    errKind = btn.dataset.eerr || 'space';
+    renderTargetHint();
+    invoke('menu_lab_demo_error', { kind: errKind })
+      .then(() => notify('已切换到错误小窗示例：' + (ERR_KIND_NAMES[errKind] || errKind)))
+      .catch(err => notify('打开错误小窗失败：' + err));
+  });
   $('#btnFocusWin').addEventListener('click', () => {
     const t = editTarget === 'all' ? 'main' : editTarget;
     const fail = () => {
