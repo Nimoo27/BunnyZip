@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BunnyZip — 新一代 Windows 压缩软件 · 美观、优雅、精致、顺手、免费</title>
-  <meta name="description" content="BunnyZip 是一款面向当下审美的新一代 Windows 压缩软件：美观、优雅、精致、顺手、免费。支持深色与浅色主题，提供 zip、7z、rar、iso、wim 等格式压缩解压、AES-256 加密归档、图片预览、批量管理与修复。">
+  <title>BunnyZip — 新一代 Windows 压缩软件 · 美观、优雅、精致、免费</title>
+  <meta name="description" content="BunnyZip 是一款开源、面向当下审美的新一代 Windows 压缩软件：美观、优雅、精致、免费。支持深色与浅色主题，提供 zip、7z、rar、iso、wim 等格式压缩解压、AES-256 加密归档、图片预览、批量管理与修复；解压前自动预检，失败时列出占用程序并支持重试。">
   <meta property="og:type" content="website">
   <meta property="og:title" content="BunnyZip — 新一代 Windows 压缩软件">
-  <meta property="og:description" content="美观、优雅、精致、顺手、免费。A new-generation archive manager for Windows — beautiful, elegant, refined, effortless, and free.">
+  <meta property="og:description" content="美观、优雅、精致、免费。A new-generation, open-source archive manager for Windows — beautiful, elegant, refined, and free.">
   <meta property="og:image" content="https://nimoo27.github.io/BunnyZip/assets/screen-dark-grid.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/icon.png">
@@ -167,7 +167,7 @@
     .sec-sub{margin:14px 0 0; color:var(--muted); font-size:15.5px; line-height:1.8}
 
     /* features */
-    .features-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:16px}
+    .features-grid{display:grid; grid-template-columns:repeat(3,1fr); gap:16px}
     .feature{
       position:relative; padding:26px 24px 28px; border-radius:20px; border:1px solid var(--line);
       background:linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.018));
@@ -193,6 +193,7 @@
     }
     .shot:hover{border-color:rgba(124,164,255,.3); transform:translateY(-3px)}
     .shot.span7{grid-column:span 7}
+    .shot.span6{grid-column:span 6}
     .shot.span5{grid-column:span 5}
     .shot-media{
       position:relative; padding:18px 18px 0; overflow:hidden; cursor:zoom-in;
@@ -208,6 +209,8 @@
     .shot:hover .shot-media img{transform:scale(1.018)}
     .shot-progress .shot-media{display:flex; align-items:center; justify-content:center; padding:24px 24px 12px}
     .shot-progress .shot-media img{width:100%; max-width:380px; filter:drop-shadow(0 18px 40px rgba(0,0,0,.55))}
+    .shot-compact .shot-media{display:flex; align-items:center; justify-content:center; padding:30px 26px 18px}
+    .shot-compact .shot-media img{width:100%; max-width:420px; filter:drop-shadow(0 18px 40px rgba(0,0,0,.55))}
     .shot-cap{padding:20px 24px 26px; flex:1}
     .shot-tag{
       display:inline-flex; align-items:center; gap:7px; font-size:11.5px; font-weight:700; letter-spacing:.14em;
@@ -237,7 +240,7 @@
     .download-card > *{position:relative}
     .dl-icon{width:72px; height:72px; margin:0 auto 22px; border-radius:19px; box-shadow:0 18px 40px rgba(59,125,246,.4)}
     .download-card h2{font-size:clamp(28px, 4vw, 40px)}
-    .download-card p{margin:14px auto 0; color:var(--muted); font-size:15px; max-width:580px; line-height:1.8}
+    .download-card p{margin:14px auto 0; color:var(--muted); font-size:15px; max-width:660px; line-height:1.8}
     .dl-actions{margin-top:30px; display:flex; align-items:center; justify-content:center; gap:12px; flex-wrap:wrap}
     .dl-actions .btn{height:50px; padding:0 26px; font-size:15.5px}
     .dl-note{margin-top:20px !important; font-size:13px !important; color:#7e8899 !important}
@@ -275,7 +278,7 @@
     /* responsive */
     @media (max-width: 1020px){
       .features-grid{grid-template-columns:repeat(2,1fr)}
-      .shot.span7,.shot.span5{grid-column:span 6}
+      .shot.span7,.shot.span6,.shot.span5{grid-column:span 6}
     }
     @media (max-width: 820px){
       .wrap{width:min(var(--max), calc(100% - 32px))}
@@ -284,7 +287,7 @@
       .hero{padding-top:64px}
       section{padding:76px 0}
       .shots-grid{gap:14px}
-      .shot.span7,.shot.span5{grid-column:span 12}
+      .shot.span7,.shot.span6,.shot.span5{grid-column:span 12}
       .shot-progress .shot-media img{max-width:340px}
       .download-card{padding:48px 20px 44px; border-radius:22px}
     }
@@ -316,7 +319,7 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.9 5.6 3.9 9s-1.3 6.4-3.9 9c-2.6-2.6-3.9-5.6-3.9-9S9.4 5.6 12 3Z"/></svg>
           <span id="langLabel">EN</span>
         </button>
-        <a class="btn btn-primary btn-sm header-cta" href="https://github.com/Nimoo27/BunnyZip/releases" target="_blank" rel="noopener">
+        <a class="btn btn-primary btn-sm header-cta" href="https://github.com/Nimoo27/BunnyZip/releases/latest" target="_blank" rel="noopener">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16"/></svg>
           <span class="zh">免费下载</span><span class="en">Download</span>
         </a>
@@ -330,23 +333,23 @@
       <div class="wrap">
         <div class="eyebrow">
           <span class="dot"></span>
-          <span class="zh">BunnyZip 0.3.15-beta · 为 Windows 10 / 11 打造</span>
-          <span class="en">BunnyZip 0.3.15-beta · Built for Windows 10 / 11</span>
+          <span class="zh">BunnyZip 0.3.15-beta · 开源 · 为 Windows 10 / 11 打造</span>
+          <span class="en">BunnyZip 0.3.15-beta · Open source · Built for Windows 10 / 11</span>
         </div>
         <h1>
           <span class="zh">新一代 Windows<br><span class="grad">压缩软件</span></span>
           <span class="en">A new-generation<br><span class="grad">archive manager</span></span>
         </h1>
         <p class="tagline">
-          <span class="zh"><b>美观、优雅、精致、顺手、免费。</b></span>
-          <span class="en"><b>Beautiful. Elegant. Refined. Effortless. Free.</b></span>
+          <span class="zh"><b>美观、优雅、精致、免费。</b></span>
+          <span class="en"><b>Beautiful. Elegant. Refined. Free.</b></span>
         </p>
         <p class="lead">
           <span class="zh">告别传统压缩软件陈旧繁杂的界面，以现代极简设计呈现：支持深色与浅色主题，布局干净有序，优雅耐看，上手自然。</span>
           <span class="en">Leave dated, cluttered interfaces behind. A minimal, modern design with dark and light themes — clean, elegant, and natural from the first click.</span>
         </p>
         <div class="hero-cta">
-          <a class="btn btn-primary" href="https://github.com/Nimoo27/BunnyZip/releases" target="_blank" rel="noopener">
+          <a class="btn btn-primary" href="https://github.com/Nimoo27/BunnyZip/releases/latest" target="_blank" rel="noopener">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16"/></svg>
             <span class="zh">免费下载</span><span class="en">Download free</span>
           </a>
@@ -359,7 +362,8 @@
           <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span class="zh">完全免费</span><span class="en">Completely free</span></span>
           <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span class="zh">无广告</span><span class="en">No ads</span></span>
           <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span class="zh">无捆绑</span><span class="en">No bundleware</span></span>
-          <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span class="zh">安装包约 27 MB</span><span class="en">~27 MB installer</span></span>
+          <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span class="zh">开源（MIT）</span><span class="en">Open source (MIT)</span></span>
+          <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span class="zh">安装包约 30 MB</span><span class="en">~30 MB installer</span></span>
         </div>
         <div class="hero-shot">
           <img src="assets/screen-dark-grid.png" width="2240" height="1472" alt="BunnyZip 深色主题界面：网格视图、图片缩略图、压缩信息面板" fetchpriority="high">
@@ -405,6 +409,20 @@
             </div>
             <h3><span class="zh">一体化文件管理</span><span class="en">All-in-one file management</span></h3>
             <p><span class="zh">内置图片预览、完整性测试、添加/删除文件、修复压缩包、单独解压，不必来回切换文件夹。</span><span class="en">Image previews, integrity tests, add/delete files, archive repair, and per-file extraction — no jumping between folders.</span></p>
+          </article>
+          <article class="feature reveal">
+            <div class="f-icon">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 3.5 20h17L12 3.5Z"/><path d="M12 10v4.5"/><path d="M12 17.3v.2"/></svg>
+            </div>
+            <h3><span class="zh">错误提示说清楚</span><span class="en">Clear, actionable errors</span></h3>
+            <p><span class="zh">解压前先预检剩余空间、写入权限与 FAT32 4GB 上限；打不开或缺少分卷时单独弹窗说明；文件被占用会直接指出是哪个程序占着。</span><span class="en">Before extracting, BunnyZip checks free space, write permissions, and the FAT32 4 GB limit. Missing volumes or unreadable archives get a dedicated dialog, and locked files name the program holding them.</span></p>
+          </article>
+          <article class="feature reveal">
+            <div class="f-icon">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.6-3.5M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.6 3.5M20 20v-4h-4"/><path d="m9 12 2 2 4-4"/></svg>
+            </div>
+            <h3><span class="zh">安全的逐文件替换</span><span class="en">Safe file-by-file replacement</span></h3>
+            <p><span class="zh">每个文件先写临时文件再替换目标，个别文件失败不再中断其余文件，已有文件不会被写坏；失败项可一键重试、继续解压或修复另存。</span><span class="en">Each file is written to a temporary file before replacing the target, so one failure never interrupts the rest or corrupts existing files. Retry failed items, continue extracting, or repair to a copy in one click.</span></p>
           </article>
         </div>
       </div>
@@ -459,6 +477,26 @@
               <p><span class="zh">文件列表、压缩率与详细信息分区清晰，浏览长列表不杂乱。</span><span class="en">File list, compression ratio, and details in clear sections — easy on long lists.</span></p>
             </div>
           </article>
+          <article class="shot span6 shot-compact reveal">
+            <div class="shot-media" data-zoom="assets/screen-error.png" data-alt="BunnyZip 磁盘空间不足错误弹窗">
+              <img src="assets/screen-error.png" width="1040" height="434" loading="lazy" alt="BunnyZip 磁盘空间不足错误弹窗">
+            </div>
+            <div class="shot-cap">
+              <div class="shot-tag"><span class="zh">提示</span><span class="en">Dialogs</span></div>
+              <h3><span class="zh">问题说清楚，不让你猜</span><span class="en">Problems explained, not guessed</span></h3>
+              <p><span class="zh">空间不足、缺少分卷、打不开压缩包，都会单独弹窗说明原因和下一步该怎么做。</span><span class="en">Not enough space, a missing volume, or an unreadable archive gets its own dialog — with the reason and what to do next.</span></p>
+            </div>
+          </article>
+          <article class="shot span6 shot-compact reveal">
+            <div class="shot-media" data-zoom="assets/screen-result.png" data-alt="BunnyZip 解压结果页：6 个文件正被占用">
+              <img src="assets/screen-result.png" width="1110" height="680" loading="lazy" alt="BunnyZip 解压结果页：6 个文件正被占用">
+            </div>
+            <div class="shot-cap">
+              <div class="shot-tag"><span class="zh">结果</span><span class="en">Results</span></div>
+              <h3><span class="zh">失败的文件，还能接着处理</span><span class="en">Failed files? Pick up right where you left off</span></h3>
+              <p><span class="zh">列出失败文件与占用程序；一键重试失败项、继续解压剩余文件，或修复并另存。</span><span class="en">See exactly which files failed and which program is holding them — retry, continue the rest, or repair to a copy.</span></p>
+            </div>
+          </article>
         </div>
       </div>
     </section>
@@ -470,11 +508,11 @@
           <img class="dl-icon" src="assets/icon.png" alt="BunnyZip 图标">
           <h2><span class="zh">免费下载 BunnyZip</span><span class="en">Download BunnyZip — free</span></h2>
           <p>
-            <span class="zh">适用于 Windows 10 / 11 · 版本 0.3.15-beta · 安装包约 27 MB。完全免费，无广告，无捆绑。</span>
-            <span class="en">For Windows 10 / 11 · Version 0.3.15-beta · ~27 MB installer. Completely free — no ads, no bundleware.</span>
+            <span class="zh">适用于 Windows 10 / 11 · 版本 0.3.15-beta · 安装包约 30 MB。<br>开源（MIT），完全免费，无广告，无捆绑。</span>
+            <span class="en">For Windows 10 / 11 · Version 0.3.15-beta · ~30 MB installer, open source (MIT).<br>Completely free — no ads, no bundleware.</span>
           </p>
           <div class="dl-actions">
-            <a class="btn btn-primary" href="https://github.com/Nimoo27/BunnyZip/releases" target="_blank" rel="noopener">
+            <a class="btn btn-primary" href="https://github.com/Nimoo27/BunnyZip/releases/latest" target="_blank" rel="noopener">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16"/></svg>
               <span class="zh">下载安装包</span><span class="en">Download installer</span>
             </a>
@@ -484,7 +522,7 @@
             </a>
           </div>
           <p class="dl-note">
-            <span class="zh">下载遇到问题？前往 GitHub Releases 查看全部版本。</span>
+            <span class="zh">下载遇到问题？前往 GitHub Releases 查看全部版本与更新说明。</span>
             <span class="en">Having trouble? Browse all versions on GitHub Releases.</span>
           </p>
         </div>
@@ -503,6 +541,7 @@
         <a href="#showcase"><span class="zh">截图</span><span class="en">Screenshots</span></a>
         <a href="#download"><span class="zh">下载</span><span class="en">Download</span></a>
         <a href="https://github.com/Nimoo27/BunnyZip" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/Nimoo27/BunnyZip/blob/main/License.md" target="_blank" rel="noopener"><span class="zh">开源许可</span><span class="en">License</span></a>
         <span>© <span id="year">2026</span> BunnyZip</span>
       </div>
     </div>
@@ -520,8 +559,8 @@
       var langBtn = document.getElementById('langBtn');
       var langLabel = document.getElementById('langLabel');
       var TITLE = {
-        zh: 'BunnyZip — 新一代 Windows 压缩软件 · 美观、优雅、精致、顺手、免费',
-        en: 'BunnyZip — A new-generation archive manager for Windows · Beautiful, elegant, refined, effortless, free'
+        zh: 'BunnyZip — 新一代 Windows 压缩软件 · 美观、优雅、精致、免费',
+        en: 'BunnyZip — A new-generation archive manager for Windows · Beautiful, elegant, refined, free'
       };
       function applyLang(lang){
         lang = lang === 'en' ? 'en' : 'zh';
